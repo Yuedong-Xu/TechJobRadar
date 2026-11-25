@@ -1,0 +1,25 @@
+# Python build and tool caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS and personal editor settings
+.DS_Store
+.vscode/
+.claude/settings.local.json
+
+# Secrets and local data
+.env
+/data/
+
+# Personal config: reveals where I'm applying (commit the .example versions instead)
+config/watchlist.yaml
+config/seeds.yaml
+config/alerts.yaml

@@ -1,0 +1,37 @@
+# Load .env if it exists and export its variables (e.g. DATABASE_URL) to every command.
+-include .env
+export
+
+PYTHON ?= python
+CONDA_ENV := techjobradar
+
+.PHONY: setup db-up db-down db-migrate test lint
+
+# Install the package into the active conda env, create .env, start PostgreSQL.
+setup:
+	@if [ "$$CONDA_DEFAULT_ENV" != "$(CONDA_ENV)" ]; then \
+		echo "Active conda env is '$$CONDA_DEFAULT_ENV'. Run 'conda activate $(CONDA_ENV)' first."; \
+		exit 1; \
+	fi
+	$(PYTHON) -m pip install -e ".[dev]"
+	@[ -f .env ] || (cp .env.example .env && echo "Created .env from .env.example")
+	docker compose up -d --wait
+
+# Start PostgreSQL and wait until it is healthy (e.g. after a reboot).
+db-up:
+	docker compose up -d --wait
+
+# Stop PostgreSQL. Data in the named volume is kept.
+db-down:
+	docker compose down
+
+# Apply pending SQL migrations in filename order.
+db-migrate:
+	$(PYTHON) -m techjobradar.db.migrate
+
+test:
+	$(PYTHON) -m pytest
+
+lint:
+	$(PYTHON) -m ruff check .
+	$(PYTHON) -m ruff format --check .
