@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24 (the Claude Code hooks from §9 are still to do); next is Step 2. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -16,7 +16,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 
 | Step | Goal | Done when | Phase in this plan |
 |---|---|---|---|
-| 1 | Set up: repo, Docker PostgreSQL, CI, Claude Code | The code connects to the local database and CI is green | Phase 0 |
+| 1 ✅ | Set up: repo, Docker PostgreSQL, CI, Claude Code | The code connects to the local database and CI is green | Phase 0 |
 | 2 | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
 | 3 | Grow the pool: one bulk discovery run over my ~100-name Canada list, a GitHub internship list and the yc-oss directory, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 | Remember: load into PostgreSQL, compare with the last run, record opened / changed / closed | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
