@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: the workflow only needs to read the code.
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # A throwaway PostgreSQL 16 for this run only; the password is not a real secret.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: techjobradar
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: techjobradar
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U techjobradar -d techjobradar"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      DATABASE_URL: postgresql://techjobradar:ci-only-password@localhost:5432/techjobradar
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: make lint
+
+      - name: Apply migrations
+        run: make db-migrate
+
+      - name: Test
+        run: make test
