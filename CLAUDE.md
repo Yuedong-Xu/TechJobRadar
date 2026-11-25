@@ -21,7 +21,8 @@ TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-
 
 ## Stack
 
-- **Pipeline:** Python 3.12, httpx, pydantic, PyYAML, psycopg 3
+- **Local environment:** conda env `techjobradar` (Python 3.13). Don't create virtualenvs.
+- **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3
 - **App:** FastAPI + SQLAlchemy (Step 9)
 - **Tests and lint:** pytest, respx, ruff
 - **Database:** PostgreSQL 16 (Docker locally, RDS on AWS)
@@ -35,10 +36,11 @@ TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-
 
 These are the intended targets. Create them in Phase 0 and keep this list accurate.
 
-- `make setup` — virtualenv, dependencies, Docker services
+- `make setup` — install dependencies into the active conda env, create `.env`, start Docker services
+- `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
-- `make run` — one full fetch → load → alert cycle locally
-- `make discover` — run the discovery job and list new candidates for review
+- `make run` — one full fetch → load → alert cycle locally (not created yet)
+- `make discover` — run the discovery job and list new candidates for review (not created yet)
 - `make test`
 - `make lint`
 
