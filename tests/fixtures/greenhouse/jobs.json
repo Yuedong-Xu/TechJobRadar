@@ -1,0 +1,216 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/discord/jobs/8917177002",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": true
+        }
+      ],
+      "education": "education_optional",
+      "internal_job_id": 6572884002,
+      "location": {
+        "name": "San Francisco Bay Area"
+      },
+      "metadata": [
+        {
+          "id": 4105571002,
+          "name": "Featured on Website",
+          "value": [],
+          "value_type": "multi_select"
+        },
+        {
+          "id": 96196709002,
+          "name": "Careers Site Department",
+          "value": null,
+          "value_type": "single_select"
+        }
+      ],
+      "id": 8917177002,
+      "updated_at": "2026-11-19T16:16:19-05:00",
+      "requisition_id": "R-107469",
+      "title": "Associate Commercial Counsel",
+      "pay_input_ranges": [
+        {
+          "min_cents": 20000000,
+          "max_cents": 22500000,
+          "currency_type": "USD",
+          "title": "Base Salary",
+          "blurb": "<p>Placeholder pay note.</p>"
+        }
+      ],
+      "company_name": "Discord",
+      "first_published": "2026-11-03T11:27:16-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Placeholder description.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4095032002,
+          "name": "Legal",
+          "child_ids": [],
+          "parent_id": 4094263002
+        }
+      ],
+      "offices": [
+        {
+          "id": 4000383002,
+          "name": "San Francisco, CA",
+          "location": "San Francisco, California, United States",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app2.greenhouse.io/ai_opt_out_request/job_post/8917177002/ai_opt_out"
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/discord/jobs/8945798002",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": true
+        }
+      ],
+      "education": "education_optional",
+      "internal_job_id": 6585097002,
+      "location": {
+        "name": "Los Angeles Metropolitan Area or New York City Metropolitan Area"
+      },
+      "metadata": [
+        {
+          "id": 4105571002,
+          "name": "Featured on Website",
+          "value": [],
+          "value_type": "multi_select"
+        },
+        {
+          "id": 96196709002,
+          "name": "Careers Site Department",
+          "value": null,
+          "value_type": "single_select"
+        }
+      ],
+      "id": 8945798002,
+      "updated_at": "2026-11-19T21:12:00-05:00",
+      "requisition_id": "R-107498",
+      "title": "Account Executive, Media & Entertainment",
+      "pay_input_ranges": [
+        {
+          "min_cents": 27200000,
+          "max_cents": 30600000,
+          "currency_type": "USD",
+          "title": "On Target Earnings",
+          "blurb": "<p>Placeholder pay note.</p>"
+        }
+      ],
+      "company_name": "Discord",
+      "first_published": "2026-11-19T21:12:00-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Placeholder description.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4099568002,
+          "name": "Advertising Solutions",
+          "child_ids": [],
+          "parent_id": 4109059002
+        }
+      ],
+      "offices": [
+        {
+          "id": 4105189002,
+          "name": "Los Angeles, CA",
+          "location": "Los Angeles, California, United States",
+          "child_ids": [],
+          "parent_id": null
+        },
+        {
+          "id": 4105187002,
+          "name": "New York, NY",
+          "location": "New York, New York, United States",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app2.greenhouse.io/ai_opt_out_request/job_post/8945798002/ai_opt_out"
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/discord/jobs/8933480002",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": true
+        }
+      ],
+      "education": "education_optional",
+      "internal_job_id": 6579586002,
+      "location": {
+        "name": "San Francisco Bay Area"
+      },
+      "metadata": [
+        {
+          "id": 4105571002,
+          "name": "Featured on Website",
+          "value": [],
+          "value_type": "multi_select"
+        },
+        {
+          "id": 96196709002,
+          "name": "Careers Site Department",
+          "value": null,
+          "value_type": "single_select"
+        }
+      ],
+      "id": 8933480002,
+      "updated_at": "2026-11-09T09:48:09-05:00",
+      "requisition_id": "R-107480",
+      "title": "Senior Staff Brand Designer",
+      "pay_input_ranges": [],
+      "company_name": "Discord",
+      "first_published": "2026-11-06T14:26:22-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;p&gt;Placeholder description.&lt;/p&gt;",
+      "departments": [
+        {
+          "id": 4074055002,
+          "name": "Product Design",
+          "child_ids": [],
+          "parent_id": 4094266002
+        }
+      ],
+      "offices": [
+        {
+          "id": 4000383002,
+          "name": "San Francisco, CA",
+          "location": "San Francisco, California, United States",
+          "child_ids": [],
+          "parent_id": null
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": false,
+      "ai_opt_out_request_url": "http://app2.greenhouse.io/ai_opt_out_request/job_post/8933480002/ai_opt_out"
+    }
+  ],
+  "meta": {
+    "total": 3
+  }
+}
