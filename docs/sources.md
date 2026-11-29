@@ -67,8 +67,9 @@ Docs: <https://github.com/lever/postings-api> (README).
 **Endpoint**
 - List: `GET https://api.lever.co/v0/postings/{site}?mode=json`.
 - **EU instance**: companies whose job site is `jobs.eu.lever.co/{site}` live on
-  `https://api.eu.lever.co/v0/postings/{site}`. Discovery must recognise `jobs.eu.lever.co`
-  links and probe the EU API too; PLAN §1.1 lists only `jobs.lever.co`.
+  `https://api.eu.lever.co/v0/postings/{site}`. Out of scope by decision (2026-11-29):
+  the watchlist targets Canada, so only the global instance is supported. Discovery
+  reports `jobs.eu.lever.co` links as unsupported instead of probing them.
 - Documented parameters: `skip`, `limit`, `location`, `commitment`, `team`, `department`,
   `level`, `group`. Without `skip` and `limit`, all 305 Palantir postings came back at once.
 - No authentication.
@@ -167,7 +168,6 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
 
 - Whether Greenhouse returns `pay_input_ranges` without `pay_transparency=true`. We always
   send it.
-- What the global Lever API returns for a site hosted on the EU instance.
 - What an existing board with no open jobs returns. Expected: 200 with an empty list.
 - Whether Ashby's public API ever returns unlisted jobs (`isListed: false`). The sample had
   none.
