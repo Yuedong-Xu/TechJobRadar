@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate test lint
+.PHONY: setup db-up db-down db-migrate discover test lint
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -28,6 +28,10 @@ db-down:
 # Apply pending SQL migrations in filename order.
 db-migrate:
 	$(PYTHON) -m techjobradar.db.migrate
+
+# Find the job boards of the companies in config/seeds.yaml; writes data/discovery/.
+discover:
+	$(PYTHON) -m techjobradar.cli discover
 
 test:
 	$(PYTHON) -m pytest

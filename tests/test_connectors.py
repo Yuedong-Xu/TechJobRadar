@@ -6,7 +6,6 @@ instead of really waiting.
 """
 
 import json
-from collections.abc import Iterator
 from datetime import UTC
 from pathlib import Path
 from typing import Any
@@ -53,13 +52,6 @@ EXPECTED_URLS = {
     "lever": "https://api.lever.co/v0/postings/acme?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true",
 }
-
-
-@pytest.fixture
-def client() -> Iterator[httpx.Client]:
-    """A plain client; respx answers its requests."""
-    with httpx.Client() as new_client:
-        yield new_client
 
 
 # --- The request each connector sends ---

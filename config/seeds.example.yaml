@@ -1,0 +1,24 @@
+# Discovery seeds: companies you might want to track.
+#
+# Copy this file to config/seeds.yaml (gitignored, because it shows where you're applying)
+# and list your own companies. `make discover` finds which job board each one uses and
+# writes the candidates to data/discovery/ for you to review.
+#
+# Companies are listed in groups. Group names are up to you (for example banks or
+# canadian_tech). Each entry is either:
+#   - just the company name, or
+#   - a name plus careers_url, a link to the company's job board. When the link points
+#     to a Greenhouse, Lever or Ashby board, discovery reads the board from it instead
+#     of guessing it from the name.
+#
+# Put a name in quotes if it could be read as something else: a colon inside it,
+# a special first character, or words like Yes, No, On and Off. Example: - "Acme: Labs"
+
+seeds:
+  communication:
+    - Discord
+  software:
+    - name: Palantir
+      careers_url: https://jobs.lever.co/palantir
+    - name: Linear
+      careers_url: https://jobs.ashbyhq.com/linear

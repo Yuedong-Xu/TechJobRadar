@@ -5,8 +5,6 @@ matches no mocked route raises an error. Passing sleep=waits.append records each
 instead of really waiting, so these tests run in milliseconds.
 """
 
-from collections.abc import Iterator
-
 import httpx
 import pytest
 import respx
@@ -30,13 +28,6 @@ def contact_email(monkeypatch: pytest.MonkeyPatch) -> str:
     email = "test@example.org"
     monkeypatch.setenv("TJR_CONTACT_EMAIL", email)
     return email
-
-
-@pytest.fixture
-def client() -> Iterator[httpx.Client]:
-    """A plain client for the retry tests: retrying works the same with any client."""
-    with httpx.Client() as new_client:
-        yield new_client
 
 
 # --- Contact email and User-Agent ---
