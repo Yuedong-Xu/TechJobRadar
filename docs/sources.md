@@ -150,6 +150,13 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
   each job.
 - `publishedAt` can be years old (one Linear job: 2021-04-27), so it is not a "first seen"
   date for our purposes.
+- `isRemote` is true for hybrid jobs too: all 246 hybrid jobs in the Step 2 data had it.
+  `workplaceType` (`Remote`, `Hybrid`, `OnSite`) tells them apart, so the location code uses
+  that instead.
+- Links spell some board names with capitals (`Crusoe`, `Perplexity`, `Sierra`), and five
+  boards appear in the SimplifyJobs lists in both spellings. The API accepted the capitalized
+  spellings as written in the 2026-11-29 bulk run. Discovery treats tokens as case-insensitive
+  and keeps the first spelling seen. Whether the lower-case spellings work too wasn't checked.
 
 ## Rules that follow
 
@@ -188,6 +195,8 @@ Repos: <https://github.com/SimplifyJobs/New-Grad-Positions> and
 **Endpoint**
 - The data file is `.github/scripts/listings.json` on the default branch, `dev`. The README
   tables are generated from it.
+- The URLs are set in `config/discovery.yaml` under `simplify_lists`. The latest download of
+  each list is kept in `data/discovery/lists/<name>.json.gz`.
 - The internship repo is renamed every year. `Summer2026-Internships` now redirects to
   `Summer2027-Internships`, and the old raw URL still returns 200, but use the current name.
 
@@ -243,6 +252,15 @@ Repo and docs: <https://github.com/yc-oss/api> (README).
 **Terms**
 - No licence file, and the API is unofficial. We use only company names as seeds.
 
+### Hand-picked links (`config/seed_links.txt`)
+
+A personal, gitignored file of job-board links, one per line (format and rules in
+`config/seed_links.example.txt`). It was first filled on 2026-11-29 from 21 web searches
+limited to each ATS's job-board domain, one per Canadian place: Toronto, Vancouver,
+Montreal, Waterloo, Ottawa, Calgary and "Remote Canada". They found 126 boards; 70 of them
+were in neither the watchlist nor the SimplifyJobs lists. Search engines don't allow
+automated searching, so this stays a by-hand source.
+
 ### Looked at, not used
 
 - **Canada-only lists on GitHub** (for example `Francklin9999/canada-internship`,
@@ -271,6 +289,9 @@ Repo and docs: <https://github.com/yc-oss/api> (README).
 - Which API host serves Greenhouse's regional boards (`job-boards.eu.greenhouse.io`). Until it
   is checked, discovery reports them as unsupported, like Lever's EU instance.
 - What rate limit `raw.githubusercontent.com` applies to downloads without a GitHub token.
+- How the Ashby API takes a board name with a space in it, such as
+  `jobs.ashbyhq.com/Dominion%20Dynamics` (found by search). The link reader doesn't accept
+  such names yet.
 
 ## How to re-check
 

@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Next is Step 3. Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Next is Step 4. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -18,7 +18,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 |---|---|---|---|
 | 1 ✅ | Set up: repo, Docker PostgreSQL, CI, Claude Code | The code connects to the local database and CI is green | Phase 0 |
 | 2 ✅ | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
-| 3 | Grow the pool: one bulk discovery run over my ~100-name Canada list, a GitHub internship list and the yc-oss directory, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
+| 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 | Remember: load into PostgreSQL, compare with the last run, record opened / changed / closed | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
 | 5 | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
 | 6 | Automate on AWS: hourly fetch, daily discovery, alarms, README. This is v0.1, the version I apply with | It runs for three days with my laptop off | Phase 2 |
@@ -27,7 +27,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 9 | Web app: Figma wireframes → React + FastAPI, deployed on AWS | The live site matches the wireframes and shows real data | Phase 4 |
 | 10 | More sources: SmartRecruiters, Workable, and Workday for the banks if confirmed | Each new source is added without changing core code | Phase 4 |
 
-If the Step 3 discovery report shows many of my target companies on Workday, do Step 10 right after Step 6.
+**Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, do Step 10 right after Step 6. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Step 10's Workday part comes right after Step 6.
 
 **Every step follows the same loop:** new Claude Code conversation → plan mode → I approve → build and test → commit → summary for me.
 
@@ -59,20 +59,24 @@ If the Step 3 discovery report shows many of my target companies on Workday, do 
 
 The watchlist should grow to a few hundred companies quickly, without copying lists by hand. One bulk run bootstraps the pool; after that, a daily discovery job processes only new or changed seeds. Candidates that pass the auto-approval rules are tracked right away; the rest wait for my review. This is the "connect potential new partners" task in miniature.
 
-**Seeds:**
-- My own curated Canada list: about 100 company names in `config/seeds.yaml`. A one-time lookup in Step 3 adds each careers-page URL, and the discovery job extracts the ATS board from it.
-- Crowd-sourced internship and new-grad lists on GitHub; extract the ATS links they point to.
-- The yc-oss directory, filtered to companies hiring in Canada or remotely.
-- Search results for ATS domains plus "Toronto" (for example `site:jobs.ashbyhq.com Toronto`), saved by hand at first.
+**Seeds,** highest priority first (details in `docs/sources.md`):
+- My own curated Canada list: about 100 company names in `config/seeds.yaml`. Step 3 decided against looking up a careers page for every name: the other sources are links already. Of the 69 names Step 2 couldn't find, 5 turned up under other tokens through the other sources, 15 use Workday, 13 use other systems, and 35 are unknown.
+- Links found by searching each ATS's job-board domain for Canadian places (for example Ashby + "Toronto"), kept by hand in `config/seed_links.txt`.
+- The SimplifyJobs new-grad and internship lists on GitHub (`simplify_lists` in `config/discovery.yaml`). Every posting's link names a board, open or closed.
+- The yc-oss directory, filtered to the Canada region (`yc_oss`). It has names only, so its boards are guessed.
+
+When several sources name the same board, or the same company for name-only seeds, it is probed once, under the name of the highest source. Boards already in the watchlist are not probed.
 
 **Steps:**
 1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `jobs.smartrecruiters.com/{id}`, `apply.workable.com/{subdomain}`. Links to systems we don't fetch yet (Workday's `*.myworkdayjobs.com`, Lever's EU `jobs.eu.lever.co`) are reported as unsupported, not probed.
 2. For seeds that are only a name, generate a few candidate tokens (lowercase, no spaces, hyphenated) and probe each ATS.
 3. Decide whether a board exists using rules that differ per ATS. In Phase 0, record what each ATS returns for a board that doesn't exist. SmartRecruiters returns `totalFound: 0` instead of a 404, so it needs a second signal before a company counts as found.
-4. Write results to `core.company_candidates` with status `candidate`. (Discovery v1 in Step 2 writes a YAML file to `data/discovery/` instead, with review hints; each found board's line can be pasted into the watchlist.)
-5. Apply the auto-approval rules in `config/discovery.yaml`: approve automatically when the probe confirms the board exists **and** the board has at least one posting in Canada or remote-Canada. Everything else waits for my review (`approved` or `rejected`). Approved candidates become rows in `core.companies`, with `approved_by` set to `rule` or `me`.
+4. Write the results to a candidates file in `data/discovery/`, one pasteable line per board with review hints. (Moving candidates into `core.company_candidates` waits for the Step 4 schema; until then the files are the record.)
+5. Apply the auto-approval rules in `config/discovery.yaml`. A board is approved automatically when it has at least `min_canada_postings` (1) postings in Canada or remote for Canada **and** its token was read from a link, not guessed from a name (`allow_guessed_tokens: false`), because a guessed token can belong to another company with the same name. Approved boards are written to `config/watchlist.auto.yaml` (gitignored, rewritten on every run), which `make fetch` reads together with `config/watchlist.yaml`. The candidates file sorts every board into `auto_approved`, `needs_review`, `no_canada_jobs` or `already_watched`; I approve a board under review by copying its line into `config/watchlist.yaml`. Nothing is rejected automatically.
 
-**Politeness:** probe slowly (about one request per second per ATS). After the bulk run, probe only new or changed seeds, once a day. Running discovery more often doesn't find more companies; new seeds do.
+**Politeness:** probe slowly: at most one request per second per ATS. Probes take turns between the three ATSs, so the bulk run over about 2,000 seeds took 29 minutes. Each probe is saved as soon as it ends (`data/discovery/probed.jsonl`), so a stopped run resumes where it stopped, and later runs probe only seeds that are new, failed last time, or were last probed more than 30 days ago. Running discovery more often doesn't find more companies; new seeds do.
+
+**Not yet:** there is no way to drop a board approved by rule that came from the SimplifyJobs lists, short of changing the rules. A board from `seed_links.txt` is dropped by commenting out its line. Add an ignore list when one is needed.
 
 ---
 
@@ -227,7 +231,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 
 **Build:**
 - Three connectors behind one base interface.
-- One bulk discovery run over a GitHub internship list and yc-oss, with the auto-approval rules (Step 3).
+- One bulk discovery run over every seed source, with the auto-approval rules (Step 3, done).
 - Normalization and the schema.
 - Diffing, events, the closing rule, and suspicious-empty handling.
 - Alerts by email or Telegram from local runs.
@@ -358,12 +362,14 @@ techjobradar/
 │   ├── watchlist.example.yaml   # the real watchlist.yaml is gitignored
 │   ├── alerts.example.yaml      # the real alerts.yaml is gitignored
 │   ├── seeds.example.yaml       # discovery seeds; the real seeds.yaml is gitignored
-│   ├── discovery.yaml           # auto-approval rules
+│   ├── seed_links.example.txt   # links found by search; the real seed_links.txt is gitignored
+│   ├── discovery.yaml           # auto-approval rules and the lists discovery reads
+│   ├── watchlist.auto.yaml      # boards approved by rule; written by discovery, gitignored
 │   └── skills.yaml
 ├── techjobradar/
 │   ├── connectors/              # greenhouse.py, lever.py, ashby.py, smartrecruiters.py, workable.py, base.py
-│   ├── discovery/               # seed parsing, token probing, candidates
-│   ├── normalize/               # location, employment type, salary, skills
+│   ├── discovery/               # seed sources, merging, token probing, approval, candidates
+│   ├── normalize/               # location (the Canada check), employment type, salary, skills
 │   ├── load/                    # diff, versions, events, closing rule
 │   ├── quality/                 # DQ rules + reconciliation
 │   ├── alerts/
