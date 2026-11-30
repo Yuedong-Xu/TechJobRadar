@@ -9,7 +9,7 @@ import logging
 import os
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from importlib.metadata import version
 
 import httpx
@@ -95,18 +95,21 @@ def get_with_retries(
     client: httpx.Client,
     url: str,
     *,
+    headers: Mapping[str, str] | None = None,
     max_retries: int = MAX_RETRIES,
     sleep: Callable[[float], None] = time.sleep,
 ) -> httpx.Response:
     """GET url, retrying temporary failures up to max_retries times, and return the response.
 
-    The final response is returned whatever its status (200, 404, 503 ...); the caller
+    headers are sent with every try, on top of the client's own (such as the User-Agent):
+    for example If-None-Match, which asks the server to answer 304 if nothing has changed.
+    The final response is returned whatever its status (200, 304, 404, 503 ...); the caller
     decides what it means. If the network still fails on the last try, the httpx error
     is raised. sleep is a parameter so tests can record the waits instead of waiting.
     """
     for attempt in range(max_retries):
         try:
-            response = client.get(url)
+            response = client.get(url, headers=headers)
         except RETRYABLE_ERRORS as error:
             delay = backoff_delay(attempt)
             logger.warning("Retrying %s in %.1f s after %s", url, delay, type(error).__name__)
@@ -127,4 +130,4 @@ def get_with_retries(
         sleep(delay)
 
     # Last try: no retries left, so return whatever comes back or let the error propagate.
-    return client.get(url)
+    return client.get(url, headers=headers)
