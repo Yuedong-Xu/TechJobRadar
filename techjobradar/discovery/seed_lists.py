@@ -31,7 +31,7 @@ from pydantic import ValidationError
 
 from techjobradar.config import SEED_LINKS_FILE, Problem, Seed, SeedList
 from techjobradar.connectors.http_client import get_with_retries
-from techjobradar.discovery.links import parse_board_link
+from techjobradar.discovery.links import board_url, parse_board_link
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +171,14 @@ def boards_in_listings(listings: Any) -> ListContents:
 def _company(tally: _Tally) -> str:
     """Return the name most postings give (on a tie, the first seen), or else the token."""
     return tally.names.most_common(1)[0][0] if tally.names else tally.token
+
+
+def seeds_from_simplify(contents: ListContents, group: str) -> list[Seed]:
+    """Turn the boards a SimplifyJobs list links to into seeds that carry their board's link."""
+    return [
+        Seed(group=group, name=board.company, careers_url=board_url(board.source, board.token))
+        for board in contents.boards
+    ]
 
 
 @dataclass(frozen=True)

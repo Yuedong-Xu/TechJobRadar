@@ -5,7 +5,6 @@ it is. The review hints go after a #, so YAML treats them as a comment.
 """
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import yaml
@@ -14,8 +13,10 @@ from techjobradar.config import Problem
 from techjobradar.discovery.probe import Board, SeedReport
 
 HEADER = """\
-# Discovery candidates from `make discover`, started {started}.
-# Seeds: {seeds_path} ({count} companies checked).
+# Discovery candidates from `make discover`, started {started}. Seeds checked: {count}.
+#
+# Where the seeds came from:
+{sources}
 #
 # For each board you want to track, copy its line into config/watchlist.yaml under
 # `companies:`. The text after # is there to help you decide: the number of jobs, roughly
@@ -26,9 +27,12 @@ HEADER = """\
 
 
 def candidates_text(
-    reports: list[SeedReport], problems: list[Problem], *, started: datetime, seeds_path: Path
+    reports: list[SeedReport], problems: list[Problem], *, started: datetime, sources: list[str]
 ) -> str:
-    """Return the candidates file: found boards, seeds without one, and anything to redo."""
+    """Return the candidates file: found boards, seeds without one, and anything to redo.
+
+    sources has one line per seed source, such as "seeds.yaml: 107 seeds".
+    """
     found: list[str] = []
     group = None
     for report in reports:
@@ -52,7 +56,9 @@ def candidates_text(
     skipped = [_item({"where": p.where, "reason": p.reason}) for p in problems]
 
     header = HEADER.format(
-        started=started.strftime("%Y-%m-%d %H:%M UTC"), seeds_path=seeds_path, count=len(reports)
+        started=started.strftime("%Y-%m-%d %H:%M UTC"),
+        count=len(reports),
+        sources="\n".join(f"#   {line}" for line in sources),
     )
     sections = [
         _section("found", found),

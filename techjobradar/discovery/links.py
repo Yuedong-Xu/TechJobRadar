@@ -37,6 +37,13 @@ UNSUPPORTED_HOSTS = {
 # path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers.
 WORKDAY_DOMAINS = (".myworkdayjobs.com", ".myworkdaysite.com")
 
+# The public page of each supported board. parse_board_link reads these back.
+BOARD_URLS = {
+    "greenhouse": "https://job-boards.greenhouse.io/{token}",
+    "lever": "https://jobs.lever.co/{token}",
+    "ashby": "https://jobs.ashbyhq.com/{token}",
+}
+
 
 @dataclass(frozen=True)
 class BoardLink:
@@ -78,3 +85,8 @@ def parse_board_link(url: str) -> BoardLink | None:
     if host.endswith(WORKDAY_DOMAINS):  # endswith accepts a tuple: any one of them
         return BoardLink("workday", token=None, supported=False)
     return None
+
+
+def board_url(source: str, token: str) -> str:
+    """Return the public page of a Greenhouse, Lever or Ashby board."""
+    return BOARD_URLS[source].format(token=token)

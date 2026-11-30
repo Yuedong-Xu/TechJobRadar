@@ -17,11 +17,12 @@ from pathlib import Path
 import httpx
 
 from techjobradar.config import (
+    DISCOVERY_FILE,
+    SEED_LINKS_FILE,
     SEEDS_FILE,
     WATCHLIST_FILE,
     ConfigError,
     WatchedBoard,
-    load_seeds,
     load_watchlist,
 )
 from techjobradar.connectors import CONNECTORS
@@ -30,6 +31,8 @@ from techjobradar.connectors.http_client import make_client
 from techjobradar.connectors.landing import RAW_DIR, land
 from techjobradar.discovery.probe import SeedReport, Throttle, probe_seed
 from techjobradar.discovery.report import candidates_text, describe
+from techjobradar.discovery.seed_lists import LISTS_DIR
+from techjobradar.discovery.sources import Gathered, Merge, gather_seeds, merge_seeds
 from techjobradar.ops.logs import json_logging, log_context
 from techjobradar.ops.runs import new_run_id
 
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     discover = commands.add_parser(
-        "discover", help="find the job boards of the companies in config/seeds.yaml"
+        "discover", help="find job boards from every seed source (see config/discovery.yaml)"
     )
     discover.add_argument("--seeds", type=Path, default=SEEDS_FILE, help="seed file to read")
     discover.add_argument(
@@ -76,39 +79,77 @@ def run_discover(
     seeds_path: Path,
     out_dir: Path,
     *,
+    seed_links_path: Path = SEED_LINKS_FILE,
+    discovery_path: Path = DISCOVERY_FILE,
+    watchlist_path: Path = WATCHLIST_FILE,
+    lists_dir: Path = LISTS_DIR,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Probe every seed, write the candidates file, and return 1 if any request failed."""
-    seeds, problems = load_seeds(seeds_path)
-    for problem in problems:
-        print(f"skipped a seed ({problem.where}): {problem.reason}", file=sys.stderr)
+    """Gather seeds from every source, probe them, and write the candidates file.
+
+    Returns 1 if any request failed or a list couldn't be downloaded this time, so a
+    scheduler can raise an alarm. The candidates file is written either way.
+    """
     throttle = throttle or Throttle()
     started = datetime.now(UTC)
 
-    reports: list[SeedReport] = []
     with make_client() as client:
-        for number, seed in enumerate(seeds, start=1):
-            report = probe_seed(seed, client, throttle, sleep=sleep)
+        gathered = gather_seeds(
+            client,
+            seeds_path=seeds_path,
+            seed_links_path=seed_links_path,
+            discovery_path=discovery_path,
+            lists_dir=lists_dir,
+            sleep=sleep,
+        )
+        for problem in gathered.problems:
+            print(f"skipped ({problem.where}): {problem.reason}", file=sys.stderr)
+        merge = merge_seeds(gathered.sourced, _watched_boards(watchlist_path))
+        summary = [*gathered.summary, _merge_note(gathered, merge)]
+        print("Seeds:\n" + "\n".join(f"  {line}" for line in summary), flush=True)
+
+        reports: list[SeedReport] = []
+        total = len(merge.to_probe)
+        width = len(str(total))
+        for number, merged in enumerate(merge.to_probe, start=1):
+            report = probe_seed(merged.seed, client, throttle, sleep=sleep)
             reports.append(report)
-            print(f"[{number:>3}/{len(seeds)}] {describe(report)}", flush=True)
+            print(f"[{number:>{width}}/{total}] {describe(report)}", flush=True)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"candidates-{started:%Y%m%dT%H%M%SZ}.yaml"
-    text = candidates_text(
-        reports, problems, started=started, seeds_path=Path(os.path.relpath(seeds_path))
-    )
+    text = candidates_text(reports, gathered.problems, started=started, sources=summary)
     path.write_text(text, encoding="utf-8")
 
     with_board = sum(1 for report in reports if report.boards)
     boards = sum(len(report.boards) for report in reports)
     unchecked = sum(1 for report in reports if report.errors)
     print(
-        f"\nDone. Companies with a board: {with_board} of {len(reports)}."
-        f" Boards found: {boards}. Companies not fully checked: {unchecked}."
+        f"\nDone. Seeds with a board: {with_board} of {len(reports)}."
+        f" Boards found: {boards}. Seeds not fully checked: {unchecked}."
     )
+    if not gathered.lists_ok:
+        print("A list couldn't be downloaded this time; see Seeds above.")
     print(f"Review {os.path.relpath(path)}, then copy the boards you want into the watchlist.")
-    return 1 if unchecked else 0
+    return 1 if unchecked or not gathered.lists_ok else 0
+
+
+def _watched_boards(path: Path) -> set[tuple[str, str]]:
+    """Return (source, token in lower case) for every board in the watchlist, if there is one."""
+    if not path.exists():
+        return set()
+    boards, _ = load_watchlist(path)  # `make fetch` reports the watchlist's own problems
+    return {(board.source, board.token.casefold()) for board in boards}
+
+
+def _merge_note(gathered: Gathered, merge: Merge) -> str:
+    """Say what merging did, for the summary."""
+    duplicates = len(gathered.sourced) - len(merge.to_probe) - len(merge.watched)
+    return (
+        f"after merging: {len(merge.to_probe)} to probe; {duplicates} merged as duplicates;"
+        f" {len(merge.watched)} already watched"
+    )
 
 
 def run_fetch(

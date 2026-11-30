@@ -16,7 +16,9 @@ TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-
   - what changed and why;
   - how it was tested;
   - one concept worth learning, with a link to official docs.
-- If there are two reasonable approaches, show both with their trade-offs and let me choose.
+- Prefer the simplest approach that works. If there are two reasonable approaches, pick the one you recommend and name the other in one line; don't ask.
+- Ask me only when a choice costs money or adds a dependency, affects my job search, or changes PLAN.md.
+- Work in chunks: one complete piece (code, tests, docs) per stop, not many small steps.
 - If you're unsure how an API, AWS service or library behaves, say so and check the docs instead of guessing.
 
 ## Stack
@@ -40,7 +42,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
 - `make run` — one full fetch → load → alert cycle locally (not created yet)
-- `make discover` — find the job boards of the companies in `config/seeds.yaml` and write the candidates to `data/discovery/` for review
+- `make discover` — find job boards from every seed source (`config/seeds.yaml`, `config/seed_links.txt`, the SimplifyJobs lists and yc-oss in `config/discovery.yaml`) and write the candidates to `data/discovery/` for review
 - `make fetch` — fetch every board in `config/watchlist.yaml` once and save the raw responses to `data/raw/` (JSON logs go to `data/logs/`)
 - `make test`
 - `make lint`

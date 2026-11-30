@@ -22,6 +22,7 @@ from techjobradar.discovery.seed_lists import (
     boards_in_listings,
     download_list,
     load_seed_links,
+    seeds_from_simplify,
     seeds_from_yc_oss,
 )
 
@@ -62,6 +63,16 @@ def test_every_board_once_with_the_name_most_postings_give() -> None:
         unsupported={"workday": 2, "greenhouse-eu": 1},
         other_links=3,  # a company's own careers page, a posting without a link, not a posting
     )
+
+
+def test_each_listed_board_becomes_a_seed_with_its_link() -> None:
+    seeds = seeds_from_simplify(boards_in_listings(LISTINGS), group="simplify-newgrad")
+
+    assert [(seed.group, seed.name, str(seed.careers_url)) for seed in seeds] == [
+        ("simplify-newgrad", "Stripe", "https://job-boards.greenhouse.io/Stripe"),
+        ("simplify-newgrad", "Acme", "https://jobs.lever.co/acme"),
+        ("simplify-newgrad", "linear", "https://jobs.ashbyhq.com/linear"),
+    ]
 
 
 def test_an_empty_list_names_nothing() -> None:

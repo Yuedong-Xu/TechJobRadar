@@ -2,7 +2,7 @@
 
 import pytest
 
-from techjobradar.discovery.links import BoardLink, parse_board_link
+from techjobradar.discovery.links import BoardLink, board_url, parse_board_link
 
 
 @pytest.mark.parametrize(
@@ -60,3 +60,8 @@ def test_unsupported_systems_are_named(url: str, source: str) -> None:
 )
 def test_other_links_are_not_boards(url: str) -> None:
     assert parse_board_link(url) is None
+
+
+@pytest.mark.parametrize("source", ["greenhouse", "lever", "ashby"])
+def test_a_board_url_reads_back_as_the_same_board(source: str) -> None:
+    assert parse_board_link(board_url(source, "acme")) == BoardLink(source, "acme", supported=True)
