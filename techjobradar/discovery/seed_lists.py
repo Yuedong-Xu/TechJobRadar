@@ -1,16 +1,96 @@
 """Read job-board links from SimplifyJobs lists (docs/sources.md, "Seed sources for discovery").
 
-A list holds postings, and each posting's link names the board it is on. boards_in_listings()
-turns a list into the boards it names, once each. Links to systems we don't fetch, such as
-Workday, are counted rather than dropped, so the discovery report can show how many there
-are (PLAN: the Step 10 decision).
+- download_list() keeps the latest copy of a list in data/discovery/lists/, and downloads
+  it again only if it changed (ETag and If-None-Match). If a download fails, the cached
+  copy is used and marked stale: a failed download is not an empty list.
+- boards_in_listings() turns a list into the boards its postings link to, once each. Links
+  to systems we don't fetch, such as Workday, are counted rather than dropped, so the
+  discovery report can show how many there are (PLAN: the Step 10 decision).
 """
 
+import gzip
+import json
+import logging
+import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
 
+import httpx
+
+from techjobradar.config import SimplifyList
+from techjobradar.connectors.http_client import get_with_retries
 from techjobradar.discovery.links import parse_board_link
+
+logger = logging.getLogger(__name__)
+
+LISTS_DIR = Path(__file__).resolve().parents[2] / "data" / "discovery" / "lists"
+
+# downloaded: a new copy came and was cached. unchanged: the server said 304, so the cached
+# copy is current. stale: the download failed and the cached copy is used. failed: the
+# download failed and there is no cached copy.
+ListStatus = Literal["downloaded", "unchanged", "stale", "failed"]
+
+
+@dataclass(frozen=True)
+class ListDownload:
+    """The copy of a list to use this run, and how it was obtained."""
+
+    name: str
+    status: ListStatus
+    listings: list[Any] | None  # None only when status is "failed"
+    downloaded_at: datetime | None  # when the copy in use was downloaded
+    error: str | None  # why the download failed (stale or failed), else None
+
+
+def download_list(
+    client: httpx.Client,
+    simplify_list: SimplifyList,
+    lists_dir: Path = LISTS_DIR,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> ListDownload:
+    """Return the latest copy of a list, downloading it only if it changed since last time.
+
+    The cached copy is saved as <lists_dir>/<name>.json.gz: an envelope with the URL, ETag
+    and download time, plus the list exactly as it came, under "payload".
+    """
+    name = simplify_list.name
+    url = str(simplify_list.url)
+    path = lists_dir / f"{name}.json.gz"
+    cached = _read_cache(path)
+    etag = cached.get("etag") if cached else None
+    headers = {"If-None-Match": etag} if isinstance(etag, str) else None
+
+    try:
+        response = get_with_retries(client, url, headers=headers, sleep=sleep)
+    except httpx.HTTPError as error:  # the network kept failing, even after retries
+        return _fall_back(name, cached, f"request failed: {type(error).__name__}: {error}")
+    if response.status_code == 304 and cached is not None:
+        return ListDownload(name, "unchanged", cached["payload"], _downloaded_at(cached), None)
+    if response.status_code != 200:
+        return _fall_back(name, cached, f"HTTP {response.status_code}")
+    try:
+        listings = response.json()
+    except ValueError:
+        return _fall_back(name, cached, "the response is not JSON")
+    if not isinstance(listings, list):
+        kind = type(listings).__name__
+        return _fall_back(name, cached, f"expected a list of postings, got {kind}")
+
+    downloaded_at = datetime.now(UTC)
+    envelope = {
+        "name": name,
+        "url": url,
+        "etag": response.headers.get("ETag"),
+        "downloaded_at": downloaded_at.isoformat(),
+        "payload": listings,
+    }
+    _write_cache(path, envelope)
+    return ListDownload(name, "downloaded", listings, downloaded_at, None)
 
 
 @dataclass(frozen=True)
@@ -82,3 +162,41 @@ def boards_in_listings(listings: Any) -> ListContents:
 def _company(tally: _Tally) -> str:
     """Return the name most postings give (on a tie, the first seen), or else the token."""
     return tally.names.most_common(1)[0][0] if tally.names else tally.token
+
+
+def _fall_back(name: str, cached: dict[str, Any] | None, error: str) -> ListDownload:
+    """After a failed download, use the cached copy (stale) if there is one."""
+    if cached is None:
+        return ListDownload(name, "failed", None, None, error)
+    return ListDownload(name, "stale", cached["payload"], _downloaded_at(cached), error)
+
+
+def _read_cache(path: Path) -> dict[str, Any] | None:
+    """Return the cached envelope, or None if there is none or it can't be read."""
+    if not path.exists():
+        return None
+    try:
+        envelope = json.loads(gzip.decompress(path.read_bytes()))
+    except (OSError, EOFError, ValueError) as error:  # not gzip, cut short, or not JSON
+        logger.warning("Ignoring the unreadable cache %s: %s", path, error)
+        return None
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("payload"), list):
+        logger.warning("Ignoring the cache %s: it holds no list", path)
+        return None
+    return envelope
+
+
+def _write_cache(path: Path, envelope: dict[str, Any]) -> None:
+    """Replace the cached copy in one step, so a crash never leaves half a file behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_bytes(gzip.compress(json.dumps(envelope).encode("utf-8")))
+    temporary.replace(path)  # a rename: readers see the old file or the new one, never half
+
+
+def _downloaded_at(envelope: dict[str, Any]) -> datetime | None:
+    """Return when a cached copy was downloaded, or None if the envelope doesn't say."""
+    try:
+        return datetime.fromisoformat(envelope["downloaded_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
