@@ -12,7 +12,7 @@ import httpx
 import pytest
 import respx
 
-from techjobradar.config import Seed, SimplifyList
+from techjobradar.config import CONFIG_DIR, Seed, SimplifyList
 from techjobradar.connectors.http_client import MAX_RETRIES
 from techjobradar.discovery.seed_lists import (
     ListContents,
@@ -21,6 +21,7 @@ from techjobradar.discovery.seed_lists import (
     YcOssSeeds,
     boards_in_listings,
     download_list,
+    load_seed_links,
     seeds_from_yc_oss,
 )
 
@@ -106,6 +107,57 @@ def test_any_one_wanted_region_is_enough() -> None:
 def test_a_yc_oss_file_that_is_not_a_list_raises() -> None:
     with pytest.raises(ValueError, match="expected a list of companies, got dict"):
         seeds_from_yc_oss({"companies": []}, ["Canada"])
+
+
+# --- Seeds from config/seed_links.txt ---
+
+
+def test_the_example_links_file_is_valid() -> None:
+    seeds, problems = load_seed_links(CONFIG_DIR / "seed_links.example.txt")
+
+    assert [(seed.name, str(seed.careers_url)) for seed in seeds] == [
+        ("linear", "https://jobs.ashbyhq.com/linear"),
+        ("discord", "https://job-boards.greenhouse.io/discord/jobs/8945798002"),
+        ("palantir", "https://jobs.lever.co/palantir"),
+    ]
+    assert problems == []
+
+
+LINK_LINES = [
+    "# found with: site:jobs.ashbyhq.com Toronto",
+    "https://jobs.ashbyhq.com/linear",
+    "https://job-boards.greenhouse.io/discord/jobs/8945798002   # a posting link",
+    "jobs.lever.co/palantir",
+    "",
+    "https://jobs.ashbyhq.com/Linear/b5d1c2e3   # the same board, other case",
+    "https://bigbank.wd3.myworkdayjobs.com/en-US/careers",
+    "https://www.example.com/careers#jobs",
+    "not a link",
+]
+
+
+def test_each_board_link_is_a_seed_and_each_other_line_a_problem(tmp_path: Path) -> None:
+    path = tmp_path / "seed_links.txt"
+    path.write_text("\n".join(LINK_LINES) + "\n", encoding="utf-8")
+
+    seeds, problems = load_seed_links(path)
+
+    assert [(seed.group, seed.name) for seed in seeds] == [
+        ("seed-links", "linear"),
+        ("seed-links", "discord"),
+        ("seed-links", "palantir"),
+    ]
+    assert {problem.where: problem.reason for problem in problems} == {
+        "line 6": "same board as line 2",
+        "line 7": "a workday link, which isn't supported yet",
+        # No space before "#", so "#jobs" is part of the link, not a note.
+        "line 8": "not a link to a job board we know",
+        "line 9": "not a link to a job board we know",
+    }
+
+
+def test_without_a_links_file_there_are_no_links(tmp_path: Path) -> None:
+    assert load_seed_links(tmp_path / "seed_links.txt") == ([], [])
 
 
 # --- Downloading and caching ---

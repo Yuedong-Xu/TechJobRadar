@@ -10,11 +10,14 @@ See docs/sources.md, "Seed sources for discovery".
   discovery report can show how many there are (PLAN: the Step 10 decision).
 - seeds_from_yc_oss() turns the yc-oss list into name-only seeds for the companies in the
   wanted regions. yc-oss has no job links, so discovery guesses their boards.
+- load_seed_links() reads config/seed_links.txt: job-board links pasted by hand, for example
+  from a search such as site:jobs.ashbyhq.com Toronto.
 """
 
 import gzip
 import json
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -24,8 +27,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 import httpx
+from pydantic import ValidationError
 
-from techjobradar.config import Seed, SeedList
+from techjobradar.config import SEED_LINKS_FILE, Problem, Seed, SeedList
 from techjobradar.connectors.http_client import get_with_retries
 from techjobradar.discovery.links import parse_board_link
 
@@ -203,6 +207,52 @@ def seeds_from_yc_oss(companies: Any, regions: list[str], group: str = "yc-oss")
         seeds.append(Seed(group=group, name=name))  # Seed strips the spaces around the name
 
     return YcOssSeeds(seeds, other_regions, unusable)
+
+
+# Text after a space and "#" is a note. A "#" right after other text, as in
+# https://example.com/careers#jobs, is part of the link.
+_NOTE = re.compile(r"\s#")
+
+
+def load_seed_links(path: Path = SEED_LINKS_FILE) -> tuple[list[Seed], list[Problem]]:
+    """Return a seed for each job-board link in a links file, and a Problem for each other line.
+
+    One link per line. Blank lines and lines starting with # are skipped, and text after
+    " #" is a note. The file is optional: without it, there are no links.
+    """
+    if not path.exists():
+        return [], []
+    seeds: list[Seed] = []
+    problems: list[Problem] = []
+    first_line: dict[tuple[str, str], int] = {}  # (source, token in lower case) -> line number
+
+    for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = _NOTE.split(text, maxsplit=1)[0].strip()
+        if not line or line.startswith("#"):
+            continue
+        where = f"line {number}"
+        link = parse_board_link(line)
+        if link is None:
+            problems.append(Problem(where, line, "not a link to a job board we know"))
+            continue
+        if link.token is None:  # a system we know but don't fetch, such as Workday
+            reason = f"a {link.source} link, which isn't supported yet"
+            problems.append(Problem(where, line, reason))
+            continue
+        key = (link.source, link.token.casefold())
+        if key in first_line:
+            problems.append(Problem(where, line, f"same board as line {first_line[key]}"))
+            continue
+        url = line if "://" in line else f"https://{line}"
+        try:
+            seed = Seed(group="seed-links", name=link.token, careers_url=url)
+        except ValidationError:  # rare: parse_board_link reads it, but it isn't a valid URL
+            problems.append(Problem(where, line, "not a valid link"))
+            continue
+        first_line[key] = number
+        seeds.append(seed)
+
+    return seeds, problems
 
 
 def _fall_back(name: str, cached: dict[str, Any] | None, error: str) -> ListDownload:

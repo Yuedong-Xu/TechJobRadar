@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 SEEDS_FILE = CONFIG_DIR / "seeds.yaml"
+SEED_LINKS_FILE = CONFIG_DIR / "seed_links.txt"  # read by discovery/seed_lists.py
 WATCHLIST_FILE = CONFIG_DIR / "watchlist.yaml"
 DISCOVERY_FILE = CONFIG_DIR / "discovery.yaml"
 
