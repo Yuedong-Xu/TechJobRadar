@@ -22,27 +22,9 @@ from techjobradar.connectors import CONNECTORS
 from techjobradar.connectors.base import Connector, FetchResult
 from techjobradar.discovery.links import parse_board_link
 from techjobradar.discovery.tokens import candidate_tokens
+from techjobradar.normalize.location import is_in_canada, job_place
 
 SECONDS_BETWEEN_REQUESTS = 1.0  # to the same ATS
-
-# A rough hint, not a location parser: a job counts as Canadian when one of its
-# locations mentions one of these words.
-CANADA_WORDS = (
-    "canada",
-    "toronto",
-    "vancouver",
-    "montreal",
-    "montréal",
-    "ottawa",
-    "calgary",
-    "edmonton",
-    "waterloo",
-    "ontario",
-    "quebec",
-    "québec",
-    "british columbia",
-    "alberta",
-)
 
 
 class Throttle:
@@ -76,7 +58,7 @@ class Board:
     source: str
     token: str
     jobs: int
-    canada_jobs: int  # rough: jobs with a location that mentions Canada or a Canadian place
+    canada_jobs: int  # jobs in Canada or remote for Canada (normalize/location.py)
     locations: list[str]  # up to three example locations
     board_name: str | None  # the company name the board shows, where the API gives one
 
@@ -132,39 +114,16 @@ def probe_seed(
 def _board(connector: Connector, result: FetchResult) -> Board:
     """Build a Board, with its review hints, from a fetch that found the board."""
     jobs = connector.extract_jobs(result.payload)
-    places_per_job = [_locations(connector.source, job) for job in jobs]
-    examples = [places[0] for places in places_per_job if places]
+    places = [job_place(connector.source, job) for job in jobs]
+    examples = [place.texts[0] for place in places if place.texts]
     return Board(
         source=result.source,
         token=result.token,
         jobs=len(jobs),
-        canada_jobs=sum(1 for places in places_per_job if any(map(_in_canada, places))),
+        canada_jobs=sum(1 for place in places if is_in_canada(place)),
         locations=list(dict.fromkeys(examples))[:3],  # distinct, in order, at most three
         board_name=_board_name(jobs),
     )
-
-
-def _locations(source: str, job: Any) -> list[str]:
-    """Return every location a job lists, read the way each API stores it (docs/sources.md)."""
-    if not isinstance(job, dict):
-        return []
-    if source == "greenhouse":
-        names = [(job.get("location") or {}).get("name")]
-    elif source == "lever":
-        categories = job.get("categories") or {}
-        names = categories.get("allLocations") or [categories.get("location")]
-    elif source == "ashby":
-        names = [job.get("location")]
-        names += [place.get("location") for place in job.get("secondaryLocations") or []]
-    else:
-        names = []
-    return [name for name in names if isinstance(name, str) and name]
-
-
-def _in_canada(location: str) -> bool:
-    """Return True if a location mentions Canada or a Canadian place (a rough hint)."""
-    text = location.casefold()
-    return any(word in text for word in CANADA_WORDS)
 
 
 def _board_name(jobs: list[Any]) -> str | None:

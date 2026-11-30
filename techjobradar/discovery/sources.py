@@ -133,18 +133,31 @@ def merge_seeds(sourced: list[tuple[str, Seed]], watched: set[tuple[str, str]]) 
     sourced is in priority order, so the first source to name something gives its name and
     group. watched holds (source, token in lower case) for every board already watched.
     """
-    merged: dict[tuple[str, ...], MergedSeed] = {}
+    merged: dict[str, MergedSeed] = {}
     for source, seed in sourced:
-        board = _board(seed)
-        key = ("board", *board) if board else ("name", seed.name.casefold())
+        key = seed_key(seed)
         if key in merged:
             merged[key].sources.append(source)
         else:
             merged[key] = MergedSeed(seed, [source])
 
-    to_probe = [m for m in merged.values() if _board(m.seed) not in watched]
-    left_out = [m for m in merged.values() if _board(m.seed) in watched]
+    to_probe = [m for m in merged.values() if seed_board(m.seed) not in watched]
+    left_out = [m for m in merged.values() if seed_board(m.seed) in watched]
     return Merge(_probe_order(to_probe), left_out)
+
+
+def seed_key(seed: Seed) -> str:
+    """Return what identifies a seed across sources and runs: its board, or else its name."""
+    board = seed_board(seed)
+    return f"board:{board[0]}:{board[1]}" if board else f"name:{seed.name.casefold()}"
+
+
+def seed_board(seed: Seed) -> tuple[str, str] | None:
+    """Return (source, token in lower case) if the seed links to a supported board."""
+    link = parse_board_link(str(seed.careers_url)) if seed.careers_url else None
+    if link is None or link.token is None:
+        return None
+    return (link.source, link.token.casefold())
 
 
 def _probe_order(seeds: list[MergedSeed]) -> list[MergedSeed]:
@@ -157,7 +170,7 @@ def _probe_order(seeds: list[MergedSeed]) -> list[MergedSeed]:
     by_ats: dict[str, list[MergedSeed]] = {}
     names_only: list[MergedSeed] = []
     for merged in seeds:
-        board = _board(merged.seed)
+        board = seed_board(merged.seed)
         if merged.sources[0] == SEEDS_SOURCE:
             yours.append(merged)
         elif board is None:
@@ -167,14 +180,6 @@ def _probe_order(seeds: list[MergedSeed]) -> list[MergedSeed]:
     # zip_longest pairs the first board of each ATS, then the second of each, and so on.
     turns = [m for row in zip_longest(*by_ats.values()) for m in row if m is not None]
     return yours + turns + names_only
-
-
-def _board(seed: Seed) -> tuple[str, str] | None:
-    """Return (source, token in lower case) if the seed links to a supported board."""
-    link = parse_board_link(str(seed.careers_url)) if seed.careers_url else None
-    if link is None or link.token is None:
-        return None
-    return (link.source, link.token.casefold())
 
 
 def _how_obtained(download: ListDownload) -> str:

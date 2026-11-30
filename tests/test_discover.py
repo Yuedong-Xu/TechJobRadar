@@ -1,4 +1,4 @@
-"""Prove the pieces of `make discover`: the candidates file, and a whole run end to end."""
+"""Prove the pieces of `make discover`: the candidates file, and whole runs end to end."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,28 +8,18 @@ import respx
 import yaml
 
 from techjobradar.cli import main, run_discover
-from techjobradar.config import Problem, Seed, load_watchlist
+from techjobradar.config import AutoApproveRules, Problem, Seed, load_watchlist
 from techjobradar.connectors import CONNECTORS
+from techjobradar.discovery.approval import judge
 from techjobradar.discovery.probe import Board, SeedReport, Throttle
 from techjobradar.discovery.report import candidates_text
 
 FIXTURES = Path(__file__).parent / "fixtures"
 STARTED = datetime(2026, 11, 29, 21, 30, tzinfo=UTC)
 SOURCES = ["seeds.yaml: 3 seeds"]
+RULES = AutoApproveRules(min_canada_postings=1, allow_guessed_tokens=False)
 LIST_URL = "https://lists.example.test/listings.json"
 YC_URL = "https://lists.example.test/hiring.json"
-
-
-def discovery_settings(tmp_path: Path) -> Path:
-    """Write a discovery.yaml that reads one test list and a test yc-oss list."""
-    path = tmp_path / "discovery.yaml"
-    path.write_text(
-        "auto_approve: {min_canada_postings: 1, allow_guessed_tokens: false}\n"
-        f"simplify_lists: [{{name: test-list, url: '{LIST_URL}'}}]\n"
-        f"yc_oss: {{name: test-yc, url: '{YC_URL}', regions: [Canada]}}\n",
-        encoding="utf-8",
-    )
-    return path
 
 
 def board(source: str, token: str) -> Board:
@@ -41,7 +31,7 @@ def no_sleep(seconds: float) -> None:
     """Stands in for time.sleep, so retries don't really wait."""
 
 
-def test_found_lines_can_be_pasted_into_the_watchlist(tmp_path: Path) -> None:
+def test_boards_to_review_can_be_pasted_into_the_watchlist(tmp_path: Path) -> None:
     reports = [
         SeedReport(
             Seed(group="pensions", name="Ontario Teachers' Pension Plan"),
@@ -53,11 +43,12 @@ def test_found_lines_can_be_pasted_into_the_watchlist(tmp_path: Path) -> None:
         ),
         SeedReport(Seed(group="tech", name="Nobody"), tried=["greenhouse/nobody"]),
     ]
-    text = candidates_text(reports, [], started=STARTED, sources=SOURCES)
+    candidates = judge(reports, RULES, watched=set())  # guessed from names: all need review
+    text = candidates_text(reports, candidates, [], started=STARTED, sources=SOURCES)
 
-    # Copy the found lines, comments and all, the way a person would.
-    found_section = text.split("\nfound:\n", 1)[1].split("\n\n", 1)[0]
-    pasted = [line for line in found_section.splitlines() if line.startswith("  - ")]
+    # Copy the lines to review, comments and all, the way a person would.
+    section = text.split("\nneeds_review:\n", 1)[1].split("\n\n", 1)[0]
+    pasted = [line for line in section.splitlines() if line.startswith("  - ")]
     watchlist = tmp_path / "watchlist.yaml"
     watchlist.write_text("companies:\n" + "\n".join(pasted) + "\n", encoding="utf-8")
     boards, problems = load_watchlist(watchlist)
@@ -79,9 +70,10 @@ def test_seeds_without_a_board_and_failed_checks_are_listed() -> None:
     ]
     problems = [Problem("group tech, entry 9", True, "put the name in quotes")]
 
-    data = yaml.safe_load(candidates_text(reports, problems, started=STARTED, sources=SOURCES))
+    data = yaml.safe_load(candidates_text(reports, [], problems, started=STARTED, sources=SOURCES))
 
-    assert data["found"] == []
+    for section in ("auto_approved", "needs_review", "no_canada_jobs", "already_watched"):
+        assert data[section] == []
     assert data["not_found"] == [
         {"name": "Acme Bank", "group": "banks", "reason": workday_note},
         {
@@ -98,6 +90,75 @@ def test_seeds_without_a_board_and_failed_checks_are_listed() -> None:
     ]
 
 
+# --- Whole runs, against a small world of mocked servers ---
+
+LISTINGS = [
+    {"company_name": "Beta", "url": "https://jobs.ashbyhq.com/beta/1"},
+    {"company_name": "Gamma", "url": "https://jobs.ashbyhq.com/gamma/2"},
+    {"company_name": "Watched Co", "url": "https://jobs.lever.co/watched/3"},
+    {"company_name": "Big Bank", "url": "https://bigbank.wd3.myworkdayjobs.com/careers"},
+]
+CANADIAN_GREENHOUSE = {
+    "jobs": [{"company_name": "Acme", "location": {"name": "Toronto, ON"}}],
+    "meta": {"total": 1},
+}
+CANADIAN_ASHBY = {"apiVersion": "1", "jobs": [{"location": "Toronto"}, {"location": "Remote"}]}
+
+
+def write_settings(tmp_path: Path) -> None:
+    """Write a discovery.yaml that reads one test list and a test yc-oss list."""
+    (tmp_path / "discovery.yaml").write_text(
+        "auto_approve: {min_canada_postings: 1, allow_guessed_tokens: false}\n"
+        f"simplify_lists: [{{name: test-list, url: '{LIST_URL}'}}]\n"
+        f"yc_oss: {{name: test-yc, url: '{YC_URL}', regions: [Canada]}}\n",
+        encoding="utf-8",
+    )
+
+
+def small_world(tmp_path: Path, respx_mock: respx.MockRouter) -> list[respx.Route]:
+    """Write a small world's config files, mock its servers, and return the board routes.
+
+    Acme is guessed from a name and has a job in Canada; Beta comes from a list and has one
+    too; Gamma (the Ashby fixture) has none; Watched Co is in the watchlist already.
+    """
+    write_settings(tmp_path)
+    (tmp_path / "seeds.yaml").write_text(
+        "seeds:\n  tech:\n    - Acme\n    - Nobody\n", encoding="utf-8"
+    )
+    (tmp_path / "watchlist.yaml").write_text(
+        "companies:\n  - {name: Watched Co, source: lever, token: watched}\n", encoding="utf-8"
+    )
+    respx_mock.get(LIST_URL).respond(200, json=LISTINGS)
+    respx_mock.get(YC_URL).respond(200, json=[{"name": "Nobody", "regions": ["Canada"]}])
+    gamma_jobs = (FIXTURES / "ashby/job_board.json").read_bytes()
+    routes = [
+        respx_mock.get(CONNECTORS["greenhouse"].list_url("acme")).respond(
+            200, json=CANADIAN_GREENHOUSE
+        ),
+        respx_mock.get(CONNECTORS["ashby"].list_url("beta")).respond(200, json=CANADIAN_ASHBY),
+        respx_mock.get(CONNECTORS["ashby"].list_url("gamma")).respond(200, content=gamma_jobs),
+    ]
+    for source in ("lever", "ashby"):
+        routes.append(respx_mock.get(CONNECTORS[source].list_url("acme")).respond(404))
+    for source in CONNECTORS:
+        routes.append(respx_mock.get(CONNECTORS[source].list_url("nobody")).respond(404))
+    # No route for lever/watched: it is watched already, and a request for it would fail.
+    return routes
+
+
+def discover(tmp_path: Path) -> int:
+    """Run discovery in the small world, keeping everything inside tmp_path."""
+    return run_discover(
+        tmp_path / "seeds.yaml",
+        tmp_path / "out",
+        seed_links_path=tmp_path / "no_links.txt",
+        discovery_path=tmp_path / "discovery.yaml",
+        watchlist_path=tmp_path / "watchlist.yaml",
+        throttle=Throttle(interval=0),
+        sleep=no_sleep,
+    )
+
+
 def test_a_whole_discovery_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -105,57 +166,49 @@ def test_a_whole_discovery_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
-    seeds = tmp_path / "seeds.yaml"
-    seeds.write_text("seeds:\n  tech:\n    - Acme\n    - Nobody\n", encoding="utf-8")
-    watchlist = tmp_path / "watchlist.yaml"
-    watchlist.write_text(
-        "companies:\n  - {name: Watched Co, source: lever, token: watched}\n", encoding="utf-8"
-    )
-    listings = [
-        {"company_name": "Beta", "url": "https://jobs.ashbyhq.com/beta/1"},
-        {"company_name": "Watched Co", "url": "https://jobs.lever.co/watched/2"},
-        {"company_name": "Big Bank", "url": "https://bigbank.wd3.myworkdayjobs.com/careers"},
-    ]
-    respx_mock.get(LIST_URL).respond(200, json=listings)
-    respx_mock.get(YC_URL).respond(200, json=[{"name": "Nobody", "regions": ["Canada"]}])
-    greenhouse_jobs = (FIXTURES / "greenhouse/jobs.json").read_bytes()
-    respx_mock.get(CONNECTORS["greenhouse"].list_url("acme")).respond(200, content=greenhouse_jobs)
-    for source in ("lever", "ashby"):
-        respx_mock.get(CONNECTORS[source].list_url("acme")).respond(404)
-    for source in CONNECTORS:
-        respx_mock.get(CONNECTORS[source].list_url("nobody")).respond(404)
-    ashby_jobs = (FIXTURES / "ashby/job_board.json").read_bytes()
-    respx_mock.get(CONNECTORS["ashby"].list_url("beta")).respond(200, content=ashby_jobs)
-    # No route for lever/watched: it is watched already, and a request for it would fail.
+    small_world(tmp_path, respx_mock)
 
-    exit_code = run_discover(
-        seeds,
-        tmp_path / "out",
-        seed_links_path=tmp_path / "no_links.txt",
-        discovery_path=discovery_settings(tmp_path),
-        watchlist_path=watchlist,
-        lists_dir=tmp_path / "lists",
-        throttle=Throttle(interval=0),
-        sleep=no_sleep,
-    )
+    exit_code = discover(tmp_path)
 
     assert exit_code == 0
     [candidates] = (tmp_path / "out").glob("candidates-*.yaml")
     data = yaml.safe_load(candidates.read_text(encoding="utf-8"))
-    assert data["found"] == [
-        {"name": "Acme", "source": "greenhouse", "token": "acme"},
-        {"name": "Beta", "source": "ashby", "token": "beta"},
-    ]
+    assert data["auto_approved"] == [{"name": "Beta", "source": "ashby", "token": "beta"}]
+    assert data["needs_review"] == [{"name": "Acme", "source": "greenhouse", "token": "acme"}]
+    assert data["no_canada_jobs"] == [{"name": "Gamma", "source": "ashby", "token": "gamma"}]
     assert [item["name"] for item in data["not_found"]] == ["Nobody"]
+    auto, problems = load_watchlist(tmp_path / "watchlist.auto.yaml")
+    assert problems == []
+    assert [(b.name, b.source, b.token) for b in auto] == [("Beta", "ashby", "beta")]
     printed = capsys.readouterr().out
-    assert "test-list (downloaded): 2 boards; links to systems we don't fetch: workday 1" in printed
+    assert "test-list (downloaded): 3 boards; links to systems we don't fetch: workday 1" in printed
     assert "test-yc (downloaded): 1 companies in Canada, of 1" in printed
     # Nobody is in seeds.yaml and in yc-oss: probed once.
-    assert "after merging: 3 to probe; 1 merged as duplicates; 1 already watched" in printed
-    assert "[1/3] Acme: found greenhouse/acme (3 jobs, 0 in Canada)" in printed
-    assert "[2/3] Nobody: no board" in printed
-    assert "[3/3] Beta: found ashby/beta (2 jobs" in printed
-    assert "Done. Seeds with a board: 2 of 3. Boards found: 2." in printed
+    assert "after merging: 4 to probe; 1 merged as duplicates; 1 already watched" in printed
+    assert "[1/4] Acme: found greenhouse/acme (1 jobs, 1 in Canada)" in printed
+    assert "[2/4] Nobody: no board" in printed
+    assert "[3/4] Beta: found ashby/beta (2 jobs, 1 in Canada)" in printed
+    assert "Done. Boards found: 3: 1 auto-approved, 1 to review, 1 without jobs in" in printed
+
+
+def test_a_second_run_probes_nothing_again_and_writes_the_same_watchlist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    board_routes = small_world(tmp_path, respx_mock)
+    discover(tmp_path)
+    first_watchlist = (tmp_path / "watchlist.auto.yaml").read_text(encoding="utf-8")
+    calls = [route.call_count for route in board_routes]
+
+    exit_code = discover(tmp_path)
+
+    assert exit_code == 0
+    assert [route.call_count for route in board_routes] == calls  # no board probed again
+    assert (tmp_path / "watchlist.auto.yaml").read_text(encoding="utf-8") == first_watchlist
+    assert "probed in the last 30 days: 4; to probe now: 0" in capsys.readouterr().out
 
 
 def test_a_list_that_cant_be_downloaded_is_reported_and_the_run_goes_on(
@@ -165,23 +218,14 @@ def test_a_list_that_cant_be_downloaded_is_reported_and_the_run_goes_on(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
-    seeds = tmp_path / "seeds.yaml"
-    seeds.write_text("seeds:\n  tech:\n    - Nobody\n", encoding="utf-8")
+    write_settings(tmp_path)
+    (tmp_path / "seeds.yaml").write_text("seeds:\n  tech:\n    - Nobody\n", encoding="utf-8")
     respx_mock.get(LIST_URL).respond(404)
     respx_mock.get(YC_URL).respond(200, json=[])
     for source in CONNECTORS:
         respx_mock.get(CONNECTORS[source].list_url("nobody")).respond(404)
 
-    exit_code = run_discover(
-        seeds,
-        tmp_path / "out",
-        seed_links_path=tmp_path / "no_links.txt",
-        discovery_path=discovery_settings(tmp_path),
-        watchlist_path=tmp_path / "no_watchlist.yaml",
-        lists_dir=tmp_path / "lists",
-        throttle=Throttle(interval=0),
-        sleep=no_sleep,
-    )
+    exit_code = discover(tmp_path)  # there is no watchlist in tmp_path: nothing is watched
 
     assert exit_code == 1  # so a scheduler notices
     printed = capsys.readouterr().out
