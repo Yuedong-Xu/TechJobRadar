@@ -41,6 +41,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make db-migrate` — apply `sql/migrations` in order
 - `make run` — one full fetch → load → alert cycle locally (not created yet)
 - `make discover` — find the job boards of the companies in `config/seeds.yaml` and write the candidates to `data/discovery/` for review
+- `make fetch` — fetch every board in `config/watchlist.yaml` once and save the raw responses to `data/raw/` (JSON logs go to `data/logs/`)
 - `make test`
 - `make lint`
 
