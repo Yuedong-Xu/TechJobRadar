@@ -4,8 +4,9 @@
   its own. Valid entries are returned, and every invalid one is reported with the reason
   instead of being dropped silently (CLAUDE.md rule 8), so one typo doesn't block the rest
   of the list.
-- Discovery's rules, config/discovery.yaml: all or nothing. Any mistake raises ConfigError,
-  so discovery never runs with rules that were only partly read.
+- Discovery's settings, config/discovery.yaml (auto-approval rules, lists to read): all or
+  nothing. Any mistake raises ConfigError, so discovery never runs with settings that were
+  only partly read.
 
 A file that can't be read at all raises ConfigError.
 """
@@ -64,6 +65,17 @@ class AutoApproveRules(BaseModel):
     # No defaults on purpose: config/discovery.yaml is the one place the rules are set.
     min_canada_postings: int = Field(ge=1)
     allow_guessed_tokens: bool
+
+
+class SimplifyList(BaseModel):
+    """A SimplifyJobs listings.json that discovery reads board links from (docs/sources.md)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    # The name also names the cached download, data/discovery/lists/<name>.json.gz, so it
+    # may hold only characters that can't point outside that folder (no "/" or "..").
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    url: HttpUrl
 
 
 @dataclass(frozen=True)
@@ -140,6 +152,24 @@ def load_discovery_rules(path: Path = DISCOVERY_FILE) -> AutoApproveRules:
         return AutoApproveRules.model_validate(section)
     except ValidationError as error:
         raise ConfigError(f"'auto_approve:' in {path} is invalid: {_describe(error)}") from error
+
+
+def load_simplify_lists(path: Path = DISCOVERY_FILE) -> list[SimplifyList]:
+    """Return the SimplifyJobs lists to read, or raise ConfigError on any mistake in them."""
+    entries = _read_section(path, "simplify_lists", list, example=False)
+    lists: list[SimplifyList] = []
+    for number, entry in enumerate(entries, start=1):
+        try:
+            simplify_list = SimplifyList.model_validate(entry)
+        except ValidationError as error:
+            message = f"'simplify_lists:' entry {number} in {path} is invalid: {_describe(error)}"
+            raise ConfigError(message) from error
+        if any(other.name == simplify_list.name for other in lists):
+            # Two lists with one name would overwrite each other's download.
+            name = simplify_list.name
+            raise ConfigError(f"'simplify_lists:' in {path} has two lists named {name!r}")
+        lists.append(simplify_list)
+    return lists
 
 
 def _read_section(

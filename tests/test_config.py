@@ -19,6 +19,7 @@ from techjobradar.config import (
     ConfigError,
     load_discovery_rules,
     load_seeds,
+    load_simplify_lists,
     load_watchlist,
 )
 
@@ -141,10 +142,11 @@ def test_missing_file_says_how_to_create_it(tmp_path: Path) -> None:
         load_watchlist(tmp_path / "watchlist.yaml")
 
 
-def test_committed_discovery_rules_are_valid() -> None:
+def test_committed_discovery_settings_are_valid() -> None:
     # discovery.yaml is committed as it is, with no .example copy, so test the real file.
-    # load_discovery_rules raises ConfigError if anything in it is wrong.
+    # Each loader raises ConfigError if anything in its section is wrong.
     load_discovery_rules(DISCOVERY_FILE)
+    load_simplify_lists(DISCOVERY_FILE)
 
 
 def test_discovery_rules_come_from_the_file(tmp_path: Path) -> None:
@@ -207,3 +209,62 @@ def test_any_mistake_in_discovery_rules_raises(tmp_path: Path, text: str, messag
 def test_missing_discovery_rules_say_to_restore_them(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="restore it with `git restore config/discovery.yaml`"):
         load_discovery_rules(tmp_path / "discovery.yaml")
+
+
+def test_simplify_lists_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        """
+        simplify_lists:
+          - name: list-one
+            url: https://example.org/one.json
+          - name: list-two
+            url: https://example.org/two.json
+        """,
+    )
+
+    lists = load_simplify_lists(path)
+
+    assert [(item.name, str(item.url)) for item in lists] == [
+        ("list-one", "https://example.org/one.json"),
+        ("list-two", "https://example.org/two.json"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "simplify_lists: [{name: ../lists, url: 'https://example.org/a.json'}]",
+            "name: String should match pattern",
+        ),
+        ("simplify_lists: [{name: a, url: not a link}]", "url: Input should be a valid URL"),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json'}, {name: b}]",
+            r"entry 2 in .* is invalid: url: Field required",
+        ),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json', format: csv}]",
+            "format: Extra inputs are not permitted",
+        ),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json'},"
+            " {name: a, url: 'https://example.org/b.json'}]",
+            "two lists named 'a'",
+        ),
+        ("simplify_lists: {name: a}", "has the wrong shape"),
+        ("auto_approve: {}", "needs a top-level 'simplify_lists:' section"),
+    ],
+    ids=[
+        "name_with_a_path",
+        "not_a_link",
+        "second_entry_without_url",
+        "unknown_field",
+        "same_name_twice",
+        "not_a_list",
+        "no_section",
+    ],
+)
+def test_any_mistake_in_simplify_lists_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_simplify_lists(write_yaml(tmp_path, text))

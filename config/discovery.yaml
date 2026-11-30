@@ -1,11 +1,11 @@
-# Discovery's auto-approval rules (PLAN §1.1, CLAUDE.md hard rule 9).
+# Discovery's settings (PLAN §1.1, CLAUDE.md hard rule 9): which boards to approve
+# automatically, and which lists of job links to read.
 #
+# This file holds no personal data, so it is committed. Change the settings here, not in code.
+
 # `make discover` probes every candidate board. A board that passes every rule below is
 # tracked automatically: discovery adds it to config/watchlist.auto.yaml. Every other board
 # waits in the discovery report for your review; nothing is rejected automatically.
-#
-# This file holds no personal data, so it is committed. Change the rules here, not in code.
-
 auto_approve:
   # The minimum number of postings in Canada the board must have, counting remote roles
   # that are open to Canada. Must be 1 or more.
@@ -16,3 +16,15 @@ auto_approve:
   # false sends those boards to review. Boards read from a link (a careers_url, a GitHub
   # list or config/seed_links.txt) are not affected by this rule.
   allow_guessed_tokens: false
+
+# SimplifyJobs lists on GitHub (docs/sources.md, "Seed sources for discovery"). Discovery
+# reads the board from every posting's link, open or closed.
+#   name: a short name in lower case, letters, digits and hyphens. The latest download is
+#         kept as data/discovery/lists/<name>.json.gz.
+#   url:  the raw listings.json. The internship repo is renamed every year (Summer2027,
+#         Summer2028, ...): update its url when that happens.
+simplify_lists:
+  - name: simplify-newgrad
+    url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
+  - name: simplify-intern
+    url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
