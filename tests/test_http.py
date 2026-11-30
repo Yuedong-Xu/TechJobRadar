@@ -61,7 +61,7 @@ def test_client_sends_user_agent_and_uses_timeouts(respx_mock: respx.MockRouter)
 # --- Retries ---
 
 
-@pytest.mark.parametrize("status", [200, 404])
+@pytest.mark.parametrize("status", [200, 304, 404])
 def test_final_status_is_returned_without_retrying(
     client: httpx.Client, respx_mock: respx.MockRouter, status: int
 ) -> None:
@@ -97,6 +97,20 @@ def test_gives_up_after_max_retries(client: httpx.Client, respx_mock: respx.Mock
     assert response.status_code == 500
     assert route.call_count == MAX_RETRIES + 1
     assert len(waits) == MAX_RETRIES
+
+
+def test_extra_headers_join_the_clients_own_on_every_try(respx_mock: respx.MockRouter) -> None:
+    # Every try, the last one included, must ask the same question and still say who we are.
+    route = respx_mock.get(URL).respond(503)
+    waits: list[float] = []
+
+    with httpx.Client(headers={"User-Agent": "TechJobRadar/test"}) as polite_client:
+        get_with_retries(polite_client, URL, headers={"If-None-Match": '"v1"'}, sleep=waits.append)
+
+    assert route.call_count == MAX_RETRIES + 1
+    for call in route.calls:
+        assert call.request.headers["If-None-Match"] == '"v1"'
+        assert call.request.headers["User-Agent"] == "TechJobRadar/test"
 
 
 def test_waits_as_long_as_retry_after_asks(

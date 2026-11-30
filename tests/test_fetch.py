@@ -17,6 +17,7 @@ from techjobradar.ops.runs import new_run_id
 FIXTURES = Path(__file__).parent / "fixtures"
 GREENHOUSE_JOBS = (FIXTURES / "greenhouse/jobs.json").read_bytes()
 LEVER_POSTINGS = (FIXTURES / "lever/postings.json").read_bytes()
+ASHBY_JOBS = (FIXTURES / "ashby/job_board.json").read_bytes()
 
 
 @pytest.fixture(autouse=True)
@@ -149,3 +150,22 @@ def test_a_missing_watchlist_says_how_to_create_it(
 
     assert exit_code == 2
     assert "Create it from watchlist.example.yaml" in capsys.readouterr().err
+
+
+def test_boards_in_the_auto_watchlist_are_fetched_too(
+    tmp_path: Path, respx_mock: respx.MockRouter
+) -> None:
+    mock_boards(respx_mock)
+    gamma = respx_mock.get(CONNECTORS["ashby"].list_url("gamma")).respond(200, content=ASHBY_JOBS)
+    (tmp_path / "watchlist.auto.yaml").write_text(
+        "companies:\n"
+        "  - {name: Beta again, source: lever, token: beta}\n"  # in watchlist.yaml as well
+        "  - {name: Gamma, source: ashby, token: gamma}\n",
+        encoding="utf-8",
+    )
+
+    assert run(tmp_path) == 0
+
+    assert gamma.call_count == 1
+    [beta_file] = (tmp_path / "raw" / "lever" / "beta").glob("*.json.gz")  # fetched once
+    assert read_landed(beta_file)["company"] == "Beta"  # the hand-written entry wins

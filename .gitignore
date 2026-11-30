@@ -21,5 +21,7 @@ htmlcov/
 
 # Personal config: reveals where I'm applying (commit the .example versions instead)
 config/watchlist.yaml
+config/watchlist.auto.yaml
 config/seeds.yaml
+config/seed_links.txt
 config/alerts.yaml

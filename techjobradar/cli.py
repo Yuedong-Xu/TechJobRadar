@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,19 +18,36 @@ from pathlib import Path
 import httpx
 
 from techjobradar.config import (
+    AUTO_WATCHLIST_NAME,
+    DISCOVERY_FILE,
+    SEED_LINKS_FILE,
     SEEDS_FILE,
     WATCHLIST_FILE,
     ConfigError,
     WatchedBoard,
-    load_seeds,
+    load_discovery_rules,
     load_watchlist,
 )
 from techjobradar.connectors import CONNECTORS
 from techjobradar.connectors.base import FetchResult
 from techjobradar.connectors.http_client import make_client
 from techjobradar.connectors.landing import RAW_DIR, land
+from techjobradar.discovery.approval import judge
 from techjobradar.discovery.probe import SeedReport, Throttle, probe_seed
-from techjobradar.discovery.report import candidates_text, describe
+from techjobradar.discovery.progress import (
+    PROBED_NAME,
+    RECHECK_AFTER_DAYS,
+    load_probed,
+    save_probed,
+)
+from techjobradar.discovery.report import auto_watchlist_text, candidates_text, describe
+from techjobradar.discovery.sources import (
+    Gathered,
+    Merge,
+    gather_seeds,
+    merge_seeds,
+    seed_key,
+)
 from techjobradar.ops.logs import json_logging, log_context
 from techjobradar.ops.runs import new_run_id
 
@@ -49,14 +67,19 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     discover = commands.add_parser(
-        "discover", help="find the job boards of the companies in config/seeds.yaml"
+        "discover", help="find job boards from every seed source (see config/discovery.yaml)"
     )
     discover.add_argument("--seeds", type=Path, default=SEEDS_FILE, help="seed file to read")
     discover.add_argument(
-        "--out-dir", type=Path, default=DISCOVERY_DIR, help="folder for the candidates file"
+        "--out-dir",
+        type=Path,
+        default=DISCOVERY_DIR,
+        help="folder for the candidates file, the downloaded lists and the probe history",
     )
 
-    fetch = commands.add_parser("fetch", help="fetch every board in config/watchlist.yaml once")
+    fetch = commands.add_parser(
+        "fetch", help="fetch every board in config/watchlist.yaml and watchlist.auto.yaml once"
+    )
     fetch.add_argument("--watchlist", type=Path, default=WATCHLIST_FILE, help="watchlist to read")
     fetch.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder for raw responses")
     fetch.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON log")
@@ -76,39 +99,109 @@ def run_discover(
     seeds_path: Path,
     out_dir: Path,
     *,
+    seed_links_path: Path = SEED_LINKS_FILE,
+    discovery_path: Path = DISCOVERY_FILE,
+    watchlist_path: Path = WATCHLIST_FILE,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Probe every seed, write the candidates file, and return 1 if any request failed."""
-    seeds, problems = load_seeds(seeds_path)
-    for problem in problems:
-        print(f"skipped a seed ({problem.where}): {problem.reason}", file=sys.stderr)
+    """Gather seeds from every source, probe the new ones, and apply the approval rules.
+
+    Everything discovery keeps goes in out_dir: the candidates file, the downloaded lists
+    (lists/) and the probe history (probed.jsonl), so a test that passes a temporary folder
+    touches nothing real. The auto-approved boards go to watchlist.auto.yaml next to the
+    watchlist. Each probe is saved as soon as it ends, so a stopped run can resume and later
+    runs probe only new seeds. Returns 1 if any request failed or a list couldn't be
+    downloaded this time, so a scheduler can raise an alarm; the files are written either way.
+    """
+    rules = load_discovery_rules(discovery_path)  # a mistake in the rules stops the run here
     throttle = throttle or Throttle()
     started = datetime.now(UTC)
+    lists_dir = out_dir / "lists"
+    probed_path = out_dir / PROBED_NAME
 
-    reports: list[SeedReport] = []
     with make_client() as client:
-        for number, seed in enumerate(seeds, start=1):
-            report = probe_seed(seed, client, throttle, sleep=sleep)
-            reports.append(report)
-            print(f"[{number:>3}/{len(seeds)}] {describe(report)}", flush=True)
+        gathered = gather_seeds(
+            client,
+            seeds_path=seeds_path,
+            seed_links_path=seed_links_path,
+            discovery_path=discovery_path,
+            lists_dir=lists_dir,
+            sleep=sleep,
+        )
+        for problem in gathered.problems:
+            print(f"skipped ({problem.where}): {problem.reason}", file=sys.stderr)
+        watched = _watched_boards(watchlist_path)
+        merge = merge_seeds(gathered.sourced, watched)
+        earlier = load_probed(probed_path, now=started)
+        to_probe = [m for m in merge.to_probe if seed_key(m.seed) not in earlier]
+        summary = [
+            *gathered.summary,
+            _merge_note(gathered, merge),
+            f"probed in the last {RECHECK_AFTER_DAYS} days: {len(merge.to_probe) - len(to_probe)};"
+            f" to probe now: {len(to_probe)}",
+        ]
+        print("Seeds:\n" + "\n".join(f"  {line}" for line in summary), flush=True)
+
+        new: dict[str, SeedReport] = {}
+        width = len(str(len(to_probe)))
+        for number, merged in enumerate(to_probe, start=1):
+            key = seed_key(merged.seed)
+            new[key] = probe_seed(merged.seed, client, throttle, sleep=sleep)
+            save_probed(probed_path, key, new[key], probed_at=datetime.now(UTC))
+            print(f"[{number:>{width}}/{len(to_probe)}] {describe(new[key])}", flush=True)
+
+    # Every seed's latest probe, under the name and group this run's merge gives it.
+    reports = []
+    for merged in merge.to_probe:
+        key = seed_key(merged.seed)
+        report = new[key] if key in new else earlier[key]
+        reports.append(dataclasses.replace(report, seed=merged.seed))
+    candidates = judge(reports, rules, watched)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"candidates-{started:%Y%m%dT%H%M%SZ}.yaml"
-    text = candidates_text(
-        reports, problems, started=started, seeds_path=Path(os.path.relpath(seeds_path))
-    )
+    text = candidates_text(reports, candidates, gathered.problems, started=started, sources=summary)
     path.write_text(text, encoding="utf-8")
+    auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
+    _write_in_one_step(auto_path, auto_watchlist_text(candidates))
 
-    with_board = sum(1 for report in reports if report.boards)
-    boards = sum(len(report.boards) for report in reports)
-    unchecked = sum(1 for report in reports if report.errors)
+    verdicts = Counter(candidate.verdict for candidate in candidates)
+    unchecked = sum(1 for report in new.values() if report.errors)
     print(
-        f"\nDone. Companies with a board: {with_board} of {len(reports)}."
-        f" Boards found: {boards}. Companies not fully checked: {unchecked}."
+        f"\nDone. Boards found: {len(candidates)}: {verdicts['auto_approved']} auto-approved,"
+        f" {verdicts['needs_review']} to review, {verdicts['no_canada_jobs']} without jobs in"
+        f" Canada, {verdicts['already_watched']} already watched."
+        f" Seeds not fully checked: {unchecked}."
     )
-    print(f"Review {os.path.relpath(path)}, then copy the boards you want into the watchlist.")
-    return 1 if unchecked else 0
+    if not gathered.lists_ok:
+        print("A list couldn't be downloaded this time; see Seeds above.")
+    print(f"Wrote {os.path.relpath(auto_path)}. Boards to review: see {os.path.relpath(path)}.")
+    return 1 if unchecked or not gathered.lists_ok else 0
+
+
+def _write_in_one_step(path: Path, text: str) -> None:
+    """Replace a file with a rename, so `make fetch` never reads half of it."""
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
+def _watched_boards(path: Path) -> set[tuple[str, str]]:
+    """Return (source, token in lower case) for every board in the watchlist, if there is one."""
+    if not path.exists():
+        return set()
+    boards, _ = load_watchlist(path)  # `make fetch` reports the watchlist's own problems
+    return {(board.source, board.token.casefold()) for board in boards}
+
+
+def _merge_note(gathered: Gathered, merge: Merge) -> str:
+    """Say what merging did, for the summary."""
+    duplicates = len(gathered.sourced) - len(merge.to_probe) - len(merge.watched)
+    return (
+        f"after merging: {len(merge.to_probe)} to probe; {duplicates} merged as duplicates;"
+        f" {len(merge.watched)} already watched"
+    )
 
 
 def run_fetch(
@@ -121,9 +214,18 @@ def run_fetch(
 ) -> int:
     """Fetch every watched board once, save the raw responses, and return 1 if any needs a look.
 
-    A board needs a look when its fetch failed or the board no longer exists.
+    The boards are those in the watchlist plus those in watchlist.auto.yaml next to it, if
+    there is one. A board needs a look when its fetch failed or the board no longer exists.
     """
     boards, problems = load_watchlist(watchlist_path)
+    auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
+    if auto_path.exists():
+        auto_boards, auto_problems = load_watchlist(auto_path)
+        known = {(board.source, board.token.casefold()) for board in boards}
+        boards += [b for b in auto_boards if (b.source, b.token.casefold()) not in known]
+        problems += [
+            dataclasses.replace(p, where=f"{AUTO_WATCHLIST_NAME}, {p.where}") for p in auto_problems
+        ]
     for problem in problems:
         print(f"skipped a watchlist entry ({problem.where}): {problem.reason}", file=sys.stderr)
     throttle = throttle or Throttle()

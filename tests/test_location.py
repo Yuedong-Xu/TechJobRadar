@@ -1,0 +1,168 @@
+"""Prove the Canada check reads each ATS's location fields and decides as documented.
+
+The jobs below are cut down from real responses (docs/sources.md): only the fields that
+job_place() reads are kept.
+"""
+
+import pytest
+
+from techjobradar.normalize.location import (
+    NOWHERE,
+    Place,
+    is_canadian_country,
+    is_in_canada,
+    job_place,
+    mentions_canada,
+)
+
+
+def test_greenhouse_reads_the_location_and_every_office() -> None:
+    # location.name shows one place; only the office shows the job is also in Toronto.
+    job = {
+        "location": {"name": "Remote UK"},
+        "offices": [{"name": "Toronto", "location": "Toronto, Ontario, Canada"}],
+    }
+
+    assert job_place("greenhouse", job) == Place(
+        texts=("Remote UK", "Toronto", "Toronto, Ontario, Canada"), countries=(), remote=None
+    )
+
+
+def test_lever_reads_all_locations_and_the_main_country() -> None:
+    job = {
+        "categories": {
+            "location": "San Francisco, CA",
+            "allLocations": ["San Francisco, CA", "Toronto, ON"],
+        },
+        "country": "US",
+        "workplaceType": "hybrid",
+    }
+
+    assert job_place("lever", job) == Place(
+        texts=("San Francisco, CA", "Toronto, ON"), countries=("US",), remote=False
+    )
+
+
+def test_lever_without_all_locations_uses_location() -> None:
+    job = {"categories": {"location": "Remote"}, "country": "CA", "workplaceType": "remote"}
+
+    assert job_place("lever", job) == Place(texts=("Remote",), countries=("CA",), remote=True)
+
+
+def test_ashby_reads_every_address_and_ignores_is_remote() -> None:
+    # isRemote is true for hybrid jobs too, so workplaceType decides.
+    job = {
+        "location": "All Benevity-ite Locations",
+        "address": {"postalAddress": {"addressCountry": "Canada"}},
+        "secondaryLocations": [
+            {
+                "location": "London",
+                "address": {"postalAddress": {"addressCountry": "United Kingdom"}},
+            }
+        ],
+        "isRemote": True,
+        "workplaceType": "Hybrid",
+    }
+
+    assert job_place("ashby", job) == Place(
+        texts=("All Benevity-ite Locations", "London"),
+        countries=("Canada", "United Kingdom"),
+        remote=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "job"),
+    [
+        ("greenhouse", None),
+        ("lever", "not a job"),
+        ("ashby", {"address": [], "secondaryLocations": "oops", "workplaceType": "Unknown"}),
+        ("workday", {"location": "Toronto, ON"}),
+    ],
+    ids=["none", "a_string", "fields_of_the_wrong_shape", "unknown_source"],
+)
+def test_broken_or_unknown_jobs_are_nowhere(source: str, job: object) -> None:
+    assert job_place(source, job) == NOWHERE
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Toronto, ON", True),
+        ("Oshawa, ON", True),  # a province code is enough
+        ("Winnipeg", True),
+        ("KOHO (CAN)", True),
+        ("Montréal, QC", True),
+        ("Remote (United States | Canada)", True),
+        ("Vancouver, WA; Toronto, ON", True),  # the look-alike goes, Toronto stays
+        ("Toronto, CA", True),
+        ("New York, NY", False),
+        ("Remote US", False),
+        ("Remote", False),
+        ("North America", False),
+        ("Amsterdam, NL", False),  # NL is the Netherlands here, not Newfoundland
+        ("Vancouver, WA", False),
+        ("Waterloo, Iowa", False),
+        ("New Brunswick, NJ", False),
+        ("Ontario, California", False),
+        ("SCANDINAVIA", False),  # CAN inside a word doesn't count
+    ],
+)
+def test_mentions_canada(text: str, expected: bool) -> None:
+    assert mentions_canada(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("CA", True),
+        ("can", True),
+        (" Canada ", True),
+        ("US", False),
+        ("United States", False),
+        ("", False),
+    ],
+)
+def test_is_canadian_country(value: str, expected: bool) -> None:
+    assert is_canadian_country(value) is expected
+
+
+# Cases every reasonable rule agrees on. Two judgement calls (a US country next to a Canadian
+# place; remote with no country at all) get their own tests once they are decided.
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        (Place(texts=("Toronto, ON",), countries=(), remote=None), True),
+        (Place(texts=("All Benevity-ite Locations",), countries=("Canada",), remote=None), True),
+        (Place(texts=("New York, NY",), countries=("US",), remote=False), False),
+        (Place(texts=("Remote US",), countries=("US",), remote=True), False),
+        (NOWHERE, False),
+    ],
+    ids=["text_says_canada", "country_says_canada", "us_on_site", "us_remote", "no_information"],
+)
+def test_is_in_canada_clear_cases(place: Place, expected: bool) -> None:
+    assert is_in_canada(place) is expected
+
+
+def test_a_canadian_place_counts_even_next_to_a_us_country() -> None:
+    # Decided 2026-11-29: any one signal is enough. Lever's country describes only the main
+    # location; 24 Lever jobs in the Step 2 data listed Toronto under the country "US".
+    place = Place(texts=("San Francisco, CA", "Toronto, ON"), countries=("US",), remote=False)
+
+    assert is_in_canada(place) is True
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        (Place(texts=("Remote",), countries=(), remote=True), False),
+        (Place(texts=("Remote",), countries=("CA",), remote=True), True),
+        (Place(texts=("Remote - Canada",), countries=(), remote=True), True),
+    ],
+    ids=["no_country", "canadian_country", "canada_in_the_text"],
+)
+def test_remote_counts_only_when_canada_is_named(place: Place, expected: bool) -> None:
+    # Decided 2026-11-29: plain "Remote" usually means the company's home country, so counting
+    # it would make US-only boards look Canadian. Alerts can opt into remote jobs anywhere
+    # (Step 5); this check means Canada.
+    assert is_in_canada(place) is expected

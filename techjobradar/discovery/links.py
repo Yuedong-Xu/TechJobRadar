@@ -2,8 +2,8 @@
 
 For Greenhouse, Lever and Ashby links this returns the board token, so discovery can check
 that board instead of guessing it from the company name. For job-board systems we know
-but don't fetch (Lever's EU instance, Workday, SmartRecruiters, Workable) it names the
-system, so discovery reports them instead of skipping them silently.
+but don't fetch (the regional Greenhouse and Lever instances, Workday, SmartRecruiters,
+Workable) it names the system, so discovery reports them instead of skipping them silently.
 """
 
 import re
@@ -21,15 +21,28 @@ SUPPORTED_HOSTS = {
     "jobs.ashbyhq.com": "ashby",
 }
 
-# Job-board systems we recognise but don't fetch.
+# Job-board systems we recognise but don't fetch. Which API serves the regional Greenhouse
+# instances (EU; Australia and New Zealand) is not checked yet (docs/sources.md).
 UNSUPPORTED_HOSTS = {
     "jobs.eu.lever.co": "lever-eu",
+    "boards.eu.greenhouse.io": "greenhouse-eu",
+    "job-boards.eu.greenhouse.io": "greenhouse-eu",
+    "boards.anz.greenhouse.io": "greenhouse-anz",
+    "job-boards.anz.greenhouse.io": "greenhouse-anz",
     "jobs.smartrecruiters.com": "smartrecruiters",
     "careers.smartrecruiters.com": "smartrecruiters",
     "apply.workable.com": "workable",
 }
-# Workday gives each company its own subdomain, such as acme.wd3.myworkdayjobs.com.
-WORKDAY_DOMAIN = ".myworkdayjobs.com"
+# Workday gives each company its own subdomain, such as acme.wd3.myworkdayjobs.com, or a
+# path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers.
+WORKDAY_DOMAINS = (".myworkdayjobs.com", ".myworkdaysite.com")
+
+# The public page of each supported board. parse_board_link reads these back.
+BOARD_URLS = {
+    "greenhouse": "https://job-boards.greenhouse.io/{token}",
+    "lever": "https://jobs.lever.co/{token}",
+    "ashby": "https://jobs.ashbyhq.com/{token}",
+}
 
 
 @dataclass(frozen=True)
@@ -69,6 +82,11 @@ def parse_board_link(url: str) -> BoardLink | None:
 
     if host in UNSUPPORTED_HOSTS:
         return BoardLink(UNSUPPORTED_HOSTS[host], token=None, supported=False)
-    if host.endswith(WORKDAY_DOMAIN):
+    if host.endswith(WORKDAY_DOMAINS):  # endswith accepts a tuple: any one of them
         return BoardLink("workday", token=None, supported=False)
     return None
+
+
+def board_url(source: str, token: str) -> str:
+    """Return the public page of a Greenhouse, Lever or Ashby board."""
+    return BOARD_URLS[source].format(token=token)

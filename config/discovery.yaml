@@ -1,0 +1,42 @@
+# Discovery's settings (PLAN §1.1, CLAUDE.md hard rule 9): which boards to approve
+# automatically, and which lists of companies and job links to read.
+#
+# This file holds no personal data, so it is committed. Change the settings here, not in code.
+
+# `make discover` probes every candidate board. A board that passes every rule below is
+# tracked automatically: discovery adds it to config/watchlist.auto.yaml. Every other board
+# waits in the discovery report for your review; nothing is rejected automatically.
+auto_approve:
+  # The minimum number of postings in Canada the board must have, counting remote roles
+  # that are open to Canada. Must be 1 or more.
+  min_canada_postings: 1
+
+  # Whether a board found by guessing a token from a company name can be approved
+  # automatically. A guessed token can belong to another company with the same name, so
+  # false sends those boards to review. Boards read from a link (a careers_url, a GitHub
+  # list or config/seed_links.txt) are not affected by this rule.
+  allow_guessed_tokens: false
+
+# SimplifyJobs lists on GitHub (docs/sources.md, "Seed sources for discovery"). Discovery
+# reads the board from every posting's link, open or closed.
+#   name: a short name in lower case, letters, digits and hyphens. The latest download is
+#         kept as data/discovery/lists/<name>.json.gz.
+#   url:  the raw listings.json. The internship repo is renamed every year (Summer2027,
+#         Summer2028, ...): update its url when that happens.
+simplify_lists:
+  - name: simplify-newgrad
+    url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
+  - name: simplify-intern
+    url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
+
+# The yc-oss copy of the YC company directory (docs/sources.md). It has company names but no
+# job links, so discovery guesses each company's board from its name, and the boards it finds
+# wait for review (allow_guessed_tokens above).
+#   name:    a short name in lower case, as for simplify_lists.
+#   url:     the list of YC companies that are hiring.
+#   regions: keep companies tagged with any of these yc-oss regions. Note that
+#            "America / Canada" means North America, not Canada.
+yc_oss:
+  name: yc-oss-hiring
+  url: https://yc-oss.github.io/api/companies/hiring.json
+  regions: [Canada]

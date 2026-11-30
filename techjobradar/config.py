@@ -1,9 +1,14 @@
-"""Read and check the hand-written company lists: config/seeds.yaml and config/watchlist.yaml.
+"""Read and check the hand-written config files.
 
-Every entry is checked on its own. Valid entries are returned, and every invalid one is
-reported with the reason instead of being dropped silently (CLAUDE.md rule 8), so one
-typo doesn't block the rest of the list. A file that can't be read at all raises
-ConfigError.
+- The company lists, config/seeds.yaml and config/watchlist.yaml: every entry is checked on
+  its own. Valid entries are returned, and every invalid one is reported with the reason
+  instead of being dropped silently (CLAUDE.md rule 8), so one typo doesn't block the rest
+  of the list.
+- Discovery's settings, config/discovery.yaml (auto-approval rules, lists to read): all or
+  nothing. Any mistake raises ConfigError, so discovery never runs with settings that were
+  only partly read.
+
+A file that can't be read at all raises ConfigError.
 """
 
 import textwrap
@@ -16,7 +21,11 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 SEEDS_FILE = CONFIG_DIR / "seeds.yaml"
+SEED_LINKS_FILE = CONFIG_DIR / "seed_links.txt"  # read by discovery/seed_lists.py
 WATCHLIST_FILE = CONFIG_DIR / "watchlist.yaml"
+DISCOVERY_FILE = CONFIG_DIR / "discovery.yaml"
+# Written by `make discover` next to the watchlist; `make fetch` reads both.
+AUTO_WATCHLIST_NAME = "watchlist.auto.yaml"
 
 Source = Literal["greenhouse", "lever", "ashby"]
 
@@ -46,6 +55,40 @@ class WatchedBoard(BaseModel):
     name: str = Field(min_length=1)
     source: Source
     token: str = Field(pattern=TOKEN_PATTERN)
+
+
+class AutoApproveRules(BaseModel):
+    """What a candidate board needs to be tracked without review (PLAN §1.1)."""
+
+    # strict: YAML already gives every value a type, so a value of the wrong type is a
+    # mistake to report, not to convert. Lax mode would quietly turn
+    # `min_canada_postings: yes` into 1.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    # No defaults on purpose: config/discovery.yaml is the one place the rules are set.
+    min_canada_postings: int = Field(ge=1)
+    allow_guessed_tokens: bool
+
+
+class SeedList(BaseModel):
+    """A list discovery downloads: where to get it, and a name for the cached copy."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    # The name also names the cached download, data/discovery/lists/<name>.json.gz, so it
+    # may hold only characters that can't point outside that folder (no "/" or "..").
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    url: HttpUrl
+
+
+class SimplifyList(SeedList):
+    """A SimplifyJobs listings.json, whose postings link to job boards (docs/sources.md)."""
+
+
+class YcOssList(SeedList):
+    """The yc-oss list of hiring YC companies: names only, no job links (docs/sources.md)."""
+
+    regions: list[str] = Field(min_length=1)  # keep companies tagged with any of these
 
 
 @dataclass(frozen=True)
@@ -115,26 +158,71 @@ def load_watchlist(path: Path = WATCHLIST_FILE) -> tuple[list[WatchedBoard], lis
     return boards, problems
 
 
-def _read_section(path: Path, key: str, kind: type[dict] | type[list]) -> Any:
+def load_discovery_rules(path: Path = DISCOVERY_FILE) -> AutoApproveRules:
+    """Return the auto-approval rules, or raise ConfigError on any mistake in them."""
+    section = _read_section(path, "auto_approve", dict, example=False)
+    try:
+        return AutoApproveRules.model_validate(section)
+    except ValidationError as error:
+        raise ConfigError(f"'auto_approve:' in {path} is invalid: {_describe(error)}") from error
+
+
+def load_simplify_lists(path: Path = DISCOVERY_FILE) -> list[SimplifyList]:
+    """Return the SimplifyJobs lists to read, or raise ConfigError on any mistake in them."""
+    entries = _read_section(path, "simplify_lists", list, example=False)
+    lists: list[SimplifyList] = []
+    for number, entry in enumerate(entries, start=1):
+        try:
+            simplify_list = SimplifyList.model_validate(entry)
+        except ValidationError as error:
+            message = f"'simplify_lists:' entry {number} in {path} is invalid: {_describe(error)}"
+            raise ConfigError(message) from error
+        if any(other.name == simplify_list.name for other in lists):
+            # Two lists with one name would overwrite each other's download.
+            name = simplify_list.name
+            raise ConfigError(f"'simplify_lists:' in {path} has two lists named {name!r}")
+        lists.append(simplify_list)
+    return lists
+
+
+def load_yc_oss(path: Path = DISCOVERY_FILE) -> YcOssList:
+    """Return where to get the yc-oss list and what to keep, or raise ConfigError on a mistake."""
+    section = _read_section(path, "yc_oss", dict, example=False)
+    try:
+        return YcOssList.model_validate(section)
+    except ValidationError as error:
+        raise ConfigError(f"'yc_oss:' in {path} is invalid: {_describe(error)}") from error
+
+
+def _read_section(
+    path: Path, key: str, kind: type[dict] | type[list], *, example: bool = True
+) -> Any:
     """Return the top-level `key:` section of a YAML file, or raise ConfigError saying why not.
 
-    An empty section counts as no entries.
+    An empty section counts as no entries. example says whether the file has a committed
+    .example.yaml to point to; a file that is itself committed, such as discovery.yaml,
+    points to git instead.
     """
-    example = path.with_name(f"{path.stem}.example.yaml").name
+    if example:
+        reference = path.with_name(f"{path.stem}.example.yaml").name
+        fix = f"Create it from {reference} in the same folder."
+    else:
+        reference = f"the committed {path.name}"
+        fix = f"It is part of the repo: restore it with `git restore config/{path.name}`."
     if not path.exists():
-        raise ConfigError(f"{path} not found. Create it from {example} in the same folder.")
+        raise ConfigError(f"{path} not found. {fix}")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as error:
         details = textwrap.indent(str(error), "  ")
         raise ConfigError(f"{path} is not valid YAML:\n{details}") from error
     if not isinstance(data, dict) or key not in data:
-        raise ConfigError(f"{path} needs a top-level '{key}:' section, as in {example}.")
+        raise ConfigError(f"{path} needs a top-level '{key}:' section, as in {reference}.")
     section = data[key]
     if section is None:
         return kind()
     if not isinstance(section, kind):
-        raise ConfigError(f"'{key}:' in {path} has the wrong shape; see {example}.")
+        raise ConfigError(f"'{key}:' in {path} has the wrong shape; see {reference}.")
     return section
 
 

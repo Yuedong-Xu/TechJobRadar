@@ -1,0 +1,65 @@
+"""Remember what discovery has probed, so a run can resume and later runs skip known seeds.
+
+Each probe is one line of JSON in probed.jsonl in the discovery folder (data/discovery/ by
+default), appended as soon as the probe ends, so a run that stops halfway loses at most the
+seed it was on. A seed is probed again
+when a request in its last probe failed, or when that probe is older than RECHECK_AFTER_DAYS:
+a board with no Canadian postings today may have some next month. (CLAUDE.md hard rule 9:
+after the bulk run, probe only new or changed seeds.)
+"""
+
+import dataclasses
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from techjobradar.config import Seed
+from techjobradar.discovery.probe import Board, SeedReport
+
+PROBED_NAME = "probed.jsonl"
+RECHECK_AFTER_DAYS = 30
+
+
+def load_probed(path: Path, *, now: datetime) -> dict[str, SeedReport]:
+    """Return the latest probe of each seed key that can be reused: complete and recent."""
+    if not path.exists():
+        return {}
+    latest: dict[str, dict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+            latest[record["key"]] = record  # a later line replaces an earlier one
+        except (ValueError, KeyError, TypeError):
+            continue  # a line cut short when a run stopped
+    usable: dict[str, SeedReport] = {}
+    for key, record in latest.items():
+        try:
+            probed_at = datetime.fromisoformat(record["probed_at"])
+            report = SeedReport(
+                Seed.model_validate(record["seed"]),
+                boards=[Board(**board) for board in record["boards"]],
+                tried=record["tried"],
+                errors=record["errors"],
+                note=record["note"],
+            )
+        except (ValueError, KeyError, TypeError):
+            continue  # not a probe we can read: probe the seed again
+        if not report.errors and now - probed_at <= timedelta(days=RECHECK_AFTER_DAYS):
+            usable[key] = report
+    return usable
+
+
+def save_probed(path: Path, key: str, report: SeedReport, *, probed_at: datetime) -> None:
+    """Append one probe to the file, so it is kept even if the run stops later."""
+    record = {
+        "key": key,
+        "probed_at": probed_at.isoformat(),
+        "seed": report.seed.model_dump(mode="json"),
+        "boards": [dataclasses.asdict(board) for board in report.boards],
+        "tried": report.tried,
+        "errors": report.errors,
+        "note": report.note,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(record, ensure_ascii=False) + "\n")

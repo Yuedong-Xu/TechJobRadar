@@ -29,7 +29,7 @@ db-down:
 db-migrate:
 	$(PYTHON) -m techjobradar.db.migrate
 
-# Find the job boards of the companies in config/seeds.yaml; writes data/discovery/.
+# Find job boards from every seed source (seeds.yaml, seed_links.txt, SimplifyJobs, yc-oss); writes data/discovery/.
 discover:
 	$(PYTHON) -m techjobradar.cli discover
 

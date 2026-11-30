@@ -1,4 +1,7 @@
-"""Prove the config loaders keep every valid entry and report every invalid one with a reason.
+"""Prove the config loaders handle mistakes the way config.py promises.
+
+The company lists keep every valid entry and report every invalid one with a reason.
+Discovery's rules are all or nothing: any mistake raises ConfigError.
 
 Each test writes a small YAML file to pytest's temporary folder (tmp_path), so the tests
 never read your real, gitignored config files.
@@ -9,7 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from techjobradar.config import CONFIG_DIR, ConfigError, load_seeds, load_watchlist
+from techjobradar.config import (
+    CONFIG_DIR,
+    DISCOVERY_FILE,
+    AutoApproveRules,
+    ConfigError,
+    load_discovery_rules,
+    load_seeds,
+    load_simplify_lists,
+    load_watchlist,
+    load_yc_oss,
+)
 
 
 def write_yaml(tmp_path: Path, text: str) -> Path:
@@ -128,3 +141,173 @@ def test_unreadable_file_raises_config_error(tmp_path: Path, text: str, message:
 def test_missing_file_says_how_to_create_it(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="Create it from watchlist.example.yaml"):
         load_watchlist(tmp_path / "watchlist.yaml")
+
+
+def test_committed_discovery_settings_are_valid() -> None:
+    # discovery.yaml is committed as it is, with no .example copy, so test the real file.
+    # Each loader raises ConfigError if anything in its section is wrong.
+    load_discovery_rules(DISCOVERY_FILE)
+    load_simplify_lists(DISCOVERY_FILE)
+    load_yc_oss(DISCOVERY_FILE)
+
+
+def test_discovery_rules_come_from_the_file(tmp_path: Path) -> None:
+    # Values unlike the committed ones, to prove they are read and not defaults.
+    path = write_yaml(
+        tmp_path,
+        """
+        auto_approve:
+          min_canada_postings: 3
+          allow_guessed_tokens: true
+        """,
+    )
+
+    rules = load_discovery_rules(path)
+
+    assert rules == AutoApproveRules(min_canada_postings=3, allow_guessed_tokens=True)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "auto_approve: {min_canada_postings: 0, allow_guessed_tokens: false}",
+            "min_canada_postings: Input should be greater than or equal to 1",
+        ),
+        (
+            "auto_approve: {min_canada_postings: yes, allow_guessed_tokens: false}",
+            "min_canada_postings: Input should be a valid integer",
+        ),
+        (
+            "auto_approve: {min_canada_postings: 1, allow_guessed_tokens: maybe}",
+            "allow_guessed_tokens: Input should be a valid boolean",
+        ),
+        (
+            "auto_approve: {min_canda_postings: 1, allow_guessed_tokens: false}",
+            "min_canda_postings: Extra inputs are not permitted",
+        ),
+        (
+            "auto_approve:",
+            "min_canada_postings: Field required; allow_guessed_tokens: Field required",
+        ),
+        ("rules: {min_canada_postings: 1}", "needs a top-level 'auto_approve:' section"),
+        ("auto_approve: [1, false]", "has the wrong shape"),
+    ],
+    ids=[
+        "zero",
+        "yes_is_not_a_number",
+        "maybe_is_not_a_bool",
+        "misspelt_field",
+        "empty_section",
+        "wrong_section",
+        "list_instead_of_fields",
+    ],
+)
+def test_any_mistake_in_discovery_rules_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_discovery_rules(write_yaml(tmp_path, text))
+
+
+def test_missing_discovery_rules_say_to_restore_them(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="restore it with `git restore config/discovery.yaml`"):
+        load_discovery_rules(tmp_path / "discovery.yaml")
+
+
+def test_simplify_lists_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        """
+        simplify_lists:
+          - name: list-one
+            url: https://example.org/one.json
+          - name: list-two
+            url: https://example.org/two.json
+        """,
+    )
+
+    lists = load_simplify_lists(path)
+
+    assert [(item.name, str(item.url)) for item in lists] == [
+        ("list-one", "https://example.org/one.json"),
+        ("list-two", "https://example.org/two.json"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "simplify_lists: [{name: ../lists, url: 'https://example.org/a.json'}]",
+            "name: String should match pattern",
+        ),
+        ("simplify_lists: [{name: a, url: not a link}]", "url: Input should be a valid URL"),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json'}, {name: b}]",
+            r"entry 2 in .* is invalid: url: Field required",
+        ),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json', format: csv}]",
+            "format: Extra inputs are not permitted",
+        ),
+        (
+            "simplify_lists: [{name: a, url: 'https://example.org/a.json'},"
+            " {name: a, url: 'https://example.org/b.json'}]",
+            "two lists named 'a'",
+        ),
+        ("simplify_lists: {name: a}", "has the wrong shape"),
+        ("auto_approve: {}", "needs a top-level 'simplify_lists:' section"),
+    ],
+    ids=[
+        "name_with_a_path",
+        "not_a_link",
+        "second_entry_without_url",
+        "unknown_field",
+        "same_name_twice",
+        "not_a_list",
+        "no_section",
+    ],
+)
+def test_any_mistake_in_simplify_lists_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_simplify_lists(write_yaml(tmp_path, text))
+
+
+def test_yc_oss_settings_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        """
+        yc_oss:
+          name: yc-test
+          url: https://example.org/hiring.json
+          regions: [Canada, Remote]
+        """,
+    )
+
+    yc_oss = load_yc_oss(path)
+
+    assert (yc_oss.name, str(yc_oss.url), yc_oss.regions) == (
+        "yc-test",
+        "https://example.org/hiring.json",
+        ["Canada", "Remote"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "yc_oss: {name: yc, url: 'https://example.org/h.json', regions: []}",
+            "regions: List should have at least 1 item",
+        ),
+        ("yc_oss: {name: yc, url: 'https://example.org/h.json'}", "regions: Field required"),
+        (
+            "yc_oss: {name: ../yc, url: 'https://example.org/h.json', regions: [Canada]}",
+            "name: String should match pattern",
+        ),
+        ("auto_approve: {}", "needs a top-level 'yc_oss:' section"),
+    ],
+    ids=["no_regions", "regions_missing", "name_with_a_path", "no_section"],
+)
+def test_any_mistake_in_yc_oss_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_yc_oss(write_yaml(tmp_path, text))
