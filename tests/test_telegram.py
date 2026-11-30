@@ -18,6 +18,7 @@ from techjobradar.alerts.telegram import (
     TelegramChat,
     TelegramError,
     bot_token,
+    bot_username,
     build_messages,
     recent_chats,
     send_message,
@@ -248,3 +249,12 @@ def test_recent_chats_lists_each_chat_once(
     respx_mock.post(UPDATES_URL).respond(json={"ok": True, "result": updates})
 
     assert recent_chats(client, TOKEN) == [("42", "Ada L (@ada)"), ("7", "Bo")]
+
+
+def test_bot_username_comes_from_get_me(client: httpx.Client, respx_mock: respx.MockRouter) -> None:
+    me = {"id": 1, "is_bot": True, "first_name": "Radar", "username": "radar_bot"}
+    respx_mock.post(f"https://api.telegram.org/bot{TOKEN}/getMe").respond(
+        json={"ok": True, "result": me}
+    )
+
+    assert bot_username(client, TOKEN) == "radar_bot"

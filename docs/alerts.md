@@ -7,11 +7,13 @@
 
 1. In Telegram, open **@BotFather**, send `/newbot`, and follow the prompts. It answers with
    a token such as `123456789:AA...`.
-2. Add the token to `.env` (gitignored): `TJR_TELEGRAM_BOT_TOKEN=<token>`. The token is a
-   secret: anyone who has it can post as your bot.
-3. Open your new bot in Telegram and send it any message.
-4. Within 24 hours (Telegram keeps a bot's updates that long), run `make telegram-chat-id`.
-   It prints your chat id.
+2. Add the token to `.env` (gitignored): `TJR_TELEGRAM_BOT_TOKEN=<token>`, with no quotes or
+   spaces. The token is a secret: anyone who has it can post as your bot.
+3. Run `make telegram-chat-id`. It checks the token and prints your bot's link, such as
+   `https://t.me/radar_bot`. Open the link and press **Start**. A new bot may not show up
+   when you search Telegram for its name, but the link always works.
+4. Within 24 hours (Telegram keeps a bot's updates that long), run `make telegram-chat-id`
+   again. Now it prints your chat id.
 5. Add the chat id to `.env`: `TJR_TELEGRAM_CHAT_ID=<chat id>`.
 6. Run `make alert-preview` to see what would be sent, then `make alert`.
 
@@ -46,8 +48,8 @@ Where a posting is comes from three columns of `core.jobs`, judged when it is lo
   region, and the workplace type.
 - Then it reads the location texts, including Greenhouse's offices, which the stored
   `location` leaves out.
-- A posting loaded before these columns existed has them empty. Alerts skip it until its
-  board's next load.
+- A posting loaded before these columns existed has them empty. Alerts skip it until a
+  load sees it again.
 
 ## What "new" means
 
@@ -102,7 +104,7 @@ BEGIN -> INSERT one ops.alerts_sent row per posting in the message -> send -> CO
 |---|---|
 | `make alert` | Send the new matching postings; JSON log in `data/logs/alert-<run_id>.jsonl` |
 | `make alert-preview` | Print what `make alert` would send; sends and records nothing |
-| `make telegram-chat-id` | Show the chat id of everyone who messaged your bot lately |
+| `make telegram-chat-id` | Check the token, print your bot's link, and show the chat id of everyone who messaged it lately |
 | `make run` | Fetch, load, then alert. Alerts are skipped if `config/alerts.yaml` doesn't exist |
 
 Exit codes of `make alert`:

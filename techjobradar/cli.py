@@ -28,6 +28,7 @@ from techjobradar.alerts.telegram import (
     TelegramChat,
     TelegramError,
     bot_token,
+    bot_username,
     build_messages,
     make_telegram_client,
     recent_chats,
@@ -444,7 +445,7 @@ def run_alert(
         if unplaced:
             print(
                 f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
-                " columns existed, until their board's next load."
+                " columns existed, until a load sees them again."
             )
         if not messages:
             print("Alerts: no new matching postings.")
@@ -505,16 +506,27 @@ def _send_messages(
 
 
 def run_telegram_chat_id() -> int:
-    """Print the chat id of everyone who messaged the bot lately, to put in .env.
+    """Print the bot's link, and the chat id of everyone who messaged the bot lately.
 
-    Needs only the bot token. Returns 1 if nobody has messaged the bot in the last 24 hours.
+    Needs only the bot token, and checks it first: Telegram refuses getMe for a wrong token.
+    Returns 1 if nobody has messaged the bot in the last 24 hours.
     """
     token = bot_token()
     with make_telegram_client() as client:
+        try:
+            username = bot_username(client, token)
+        except TelegramError as error:
+            raise TelegramError(
+                f"{error}. If Telegram says Unauthorized or Not Found, check"
+                " TJR_TELEGRAM_BOT_TOKEN in .env: the whole token from @BotFather, with no"
+                " quotes or spaces."
+            ) from None
         chats = recent_chats(client, token)
+    link = f"https://t.me/{username}"
+    print(f"Your bot: @{username} ({link})")
     if not chats:
         print(
-            "No messages yet. Open your bot in Telegram, send it any message, then run this"
+            f"No messages yet. Open {link}, press Start (or send any message), then run this"
             " again within 24 hours."
         )
         return 1

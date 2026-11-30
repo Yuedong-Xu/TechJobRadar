@@ -148,6 +148,18 @@ def send_message(client: httpx.Client, chat: TelegramChat, text: str) -> None:
     _call(client, chat.token, "sendMessage", payload)
 
 
+def bot_username(client: httpx.Client, token: str) -> str:
+    """Return the bot's username, such as "radar_bot"; raise TelegramError if the token fails.
+
+    getMe is the Bot API's simple method for testing a bot's token.
+    """
+    me = _call(client, token, "getMe")
+    username = me.get("username") if isinstance(me, dict) else None
+    if not isinstance(username, str) or not username:
+        raise TelegramError("getMe: Telegram's answer has no username")
+    return username
+
+
 def recent_chats(client: httpx.Client, token: str) -> list[tuple[str, str]]:
     """Return (chat id, name) for each chat that sent the bot a message lately, oldest first.
 

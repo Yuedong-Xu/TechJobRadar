@@ -146,7 +146,7 @@ def test_a_place_fits_when_a_switch_that_is_on_fits(
 
 
 def test_an_unknown_place_never_fits() -> None:
-    # Loaded before the location columns existed: it waits for its board's next load.
+    # Loaded before the location columns existed: it waits until a load sees it again.
     everything_on = matcher(canada=True, ontario=True, remote_canada=True, remote_anywhere=True)
 
     assert everything_on.place_fits(posting(where=(None, None, None))) is False

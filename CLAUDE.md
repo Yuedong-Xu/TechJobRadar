@@ -47,7 +47,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make load` — load every raw file in `data/raw/` not loaded yet into PostgreSQL (`core.companies`, `core.jobs`), oldest run first; exits with 1 on a suspicious empty board or a file that couldn't be loaded
 - `make alert` — send each open posting that matches `config/alerts.yaml` and wasn't sent before to Telegram, recording it in `ops.alerts_sent`; exits with 1 if a message couldn't be sent (its postings are tried again next run). Setup: `docs/alerts.md`
 - `make alert-preview` — print what `make alert` would send; sends and records nothing, and needs no Telegram settings
-- `make telegram-chat-id` — show the chat id of everyone who messaged your bot lately, for `TJR_TELEGRAM_CHAT_ID` in `.env`
+- `make telegram-chat-id` — check the bot token, print the bot's link, and show the chat id of everyone who messaged it lately, for `TJR_TELEGRAM_CHAT_ID` in `.env`
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 

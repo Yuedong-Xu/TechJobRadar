@@ -49,7 +49,7 @@ alert:
 alert-preview:
 	$(PYTHON) -m techjobradar.cli alert --preview
 
-# Show the chat id of everyone who messaged your bot lately, to put in .env (docs/alerts.md).
+# Check the bot token, print the bot's link, and show who messaged it lately (docs/alerts.md).
 telegram-chat-id:
 	$(PYTHON) -m techjobradar.cli telegram-chat-id
 

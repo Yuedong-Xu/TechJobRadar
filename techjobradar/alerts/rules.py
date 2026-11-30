@@ -81,7 +81,7 @@ class Matcher:
         """Return True if any place switched on fits the posting.
 
         An unknown fact (None) never fits, so a posting not loaded since the location columns
-        were added waits for its board's next load.
+        were added waits until a load sees it again.
         """
         places = self.places
         in_canada, remote = job.in_canada is True, job.remote is True

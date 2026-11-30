@@ -26,6 +26,10 @@ T0 = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
 TOKEN = "123456:SECRET-token"
 API = f"https://api.telegram.org/bot{TOKEN}"
 OK = {"ok": True, "result": {"message_id": 1}}
+ME = {
+    "ok": True,
+    "result": {"id": 1, "is_bot": True, "first_name": "Radar", "username": "radar_bot"},
+}
 
 # Co-op and intern software roles in Ontario or remote for Canada, like config/alerts.yaml.
 RULES = """\
@@ -232,7 +236,7 @@ def test_postings_loaded_before_the_location_columns_wait(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     load(db, [job(1)])
-    # As after migration 0003, before the board's next load.
+    # As after migration 0003, before a load sees it again.
     db.execute("UPDATE core.jobs SET in_canada = NULL, in_ontario = NULL, remote = NULL")
 
     assert alert(rules, tmp_path) == 0
@@ -319,32 +323,36 @@ def test_run_sends_alerts_after_loading(
 # Finding the chat id.
 
 
-def test_telegram_chat_id_prints_who_messaged_the_bot(
+def test_telegram_chat_id_prints_the_bot_and_who_messaged_it(
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TJR_TELEGRAM_BOT_TOKEN", TOKEN)
     chat = {"id": 42, "type": "private", "first_name": "Ada", "username": "ada"}
-    update = {"update_id": 1, "message": {"message_id": 1, "chat": chat, "text": "hi"}}
+    update = {"update_id": 1, "message": {"message_id": 1, "chat": chat, "text": "/start"}}
+    respx_mock.post(f"{API}/getMe").respond(json=ME)
     respx_mock.post(f"{API}/getUpdates").respond(json={"ok": True, "result": [update]})
 
     assert cli.run_telegram_chat_id() == 0
 
-    assert "chat id 42: Ada (@ada)" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "Your bot: @radar_bot (https://t.me/radar_bot)" in printed
+    assert "chat id 42: Ada (@ada)" in printed
 
 
-def test_telegram_chat_id_without_messages_says_what_to_do(
+def test_telegram_chat_id_without_messages_links_to_the_bot(
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TJR_TELEGRAM_BOT_TOKEN", TOKEN)
+    respx_mock.post(f"{API}/getMe").respond(json=ME)
     respx_mock.post(f"{API}/getUpdates").respond(json={"ok": True, "result": []})
 
     assert cli.run_telegram_chat_id() == 1
 
-    assert "send it any message" in capsys.readouterr().out
+    assert "No messages yet. Open https://t.me/radar_bot, press Start" in capsys.readouterr().out
 
 
 def test_a_wrong_token_is_reported_without_a_traceback_or_the_token(
@@ -354,10 +362,11 @@ def test_a_wrong_token_is_reported_without_a_traceback_or_the_token(
 ) -> None:
     monkeypatch.setenv("TJR_TELEGRAM_BOT_TOKEN", TOKEN)
     unauthorized = {"ok": False, "error_code": 401, "description": "Unauthorized"}
-    respx_mock.post(f"{API}/getUpdates").respond(401, json=unauthorized)
+    respx_mock.post(f"{API}/getMe").respond(401, json=unauthorized)
 
     assert cli.main(["telegram-chat-id"]) == 2
 
     errors = capsys.readouterr().err
-    assert "error: getUpdates: HTTP 401, Unauthorized" in errors
+    assert "error: getMe: HTTP 401, Unauthorized. If Telegram says Unauthorized" in errors
+    assert "no quotes or spaces" in errors
     assert "SECRET" not in errors
