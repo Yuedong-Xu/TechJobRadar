@@ -2,7 +2,7 @@
 
 ## Project
 
-TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby first; SmartRecruiters and Workable next). It records each posting's lifecycle in PostgreSQL, alerts me to new matching roles, and analyses the market daily. **PLAN.md is the source of truth for scope and phases.**
+TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby; Workday, SmartRecruiters and Workable next). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
 
 ## About me and how to work with me
 
@@ -25,14 +25,14 @@ TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-
 
 - **Local environment:** conda env `techjobradar` (Python 3.13). Don't create virtualenvs.
 - **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3
-- **App:** FastAPI + SQLAlchemy (Step 9)
+- **App:** FastAPI with psycopg, no ORM (Step 8)
 - **Tests and lint:** pytest, respx, ruff
 - **Database:** PostgreSQL 16 (Docker locally, RDS on AWS)
-- **Transformations:** dbt-core with the Postgres and Redshift adapters (Steps 7–8)
-- **AWS:** S3, Lambda (container images), EventBridge Scheduler, RDS, CloudWatch, SNS, SSM Parameter Store, Step Functions (Step 8)
-- **Frontend:** React + Vite (Step 9)
-- **Warehouse and BI:** Redshift Serverless, Amazon Redshift ODBC driver, pyodbc, Tableau Desktop free edition (Step 8)
-- **Design:** Figma wireframes (Step 9)
+- **Transformations:** plain SQL views in `sql/` (Step 8)
+- **AWS:** S3, Lambda (container images), EventBridge Scheduler, RDS, CloudWatch, SNS, SSM Parameter Store, Budgets (Step 6)
+- **Frontend:** React + Vite (Step 8)
+- **Design:** Figma wireframes (Step 8)
+- **Stretch only:** Redshift Serverless, Tableau over ODBC, dbt (PLAN.md Phase 5)
 
 ## Commands
 
@@ -78,7 +78,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 
 ## Conventions
 
-- **SQL:** migrations live in `sql/`; transformations are dbt models in `dbt/`, with tests and column descriptions. Python runs parameterised queries only.
+- **SQL:** migrations live in `sql/`, including the `mart` views, with every column described. Python runs parameterised queries only.
 - **Connectors:** each source has its own connector implementing the base interface. Connectors fetch and land raw data; they contain no business logic.
 - **Logs:** JSON, carrying run_id, source and company.
 - **Code:** type hints everywhere; docstrings on public functions.
