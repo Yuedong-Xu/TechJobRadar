@@ -59,6 +59,10 @@ redirects there).
 - A job without pay has `pay_input_ranges: []` (1 of 30 in the sample).
 - `blurb` is plain HTML, not escaped, unlike `content`.
 - `meta.total` equalled the length of `jobs` (30), so it can be used for reconciliation.
+- `offices[]` can name places that `location.name` leaves out. In the Step 2 data, 93 of
+  2,575 jobs had a Canadian office that `location.name` didn't show. Affirm's "Remote US"
+  jobs, for example, also list the office "Remote Canada". The location checks read both,
+  but the stored `location` is `location.name` only.
 
 ## Lever Postings API
 
@@ -153,6 +157,9 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
 - `isRemote` is true for hybrid jobs too: all 246 hybrid jobs in the Step 2 data had it.
   `workplaceType` (`Remote`, `Hybrid`, `OnSite`) tells them apart, so the location code uses
   that instead.
+- `address.postalAddress.addressRegion` can name the province when `location` doesn't. In
+  the Step 4 data, 66 jobs in Canada named Ontario only there, for example a hybrid job
+  whose `location` is just "Canada". The Ontario check reads it.
 - Links spell some board names with capitals (`Crusoe`, `Perplexity`, `Sierra`), and five
   boards appear in the SimplifyJobs lists in both spellings. The API accepted the capitalized
   spellings as written in the 2026-11-29 bulk run. Discovery treats tokens as case-insensitive

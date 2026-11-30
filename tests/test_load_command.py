@@ -1,5 +1,5 @@
 """Prove `make load` loads every landed file once, in run order, and reports what needs a look;
-and that `make run` fetches, then loads."""
+and that `make run` fetches, then loads (with alerts: tests/test_alert_command.py)."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -103,11 +103,12 @@ def test_every_load_log_line_is_json_and_tagged(tmp_path: Path, db: psycopg.Conn
     ]
 
 
-def test_run_fetches_then_loads(
+def test_run_fetches_then_loads_and_skips_alerts_without_rules(
     tmp_path: Path,
     db: psycopg.Connection,
     respx_mock: respx.MockRouter,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
     watchlist = tmp_path / "watchlist.yaml"
@@ -120,9 +121,11 @@ def test_run_fetches_then_loads(
         watchlist,
         tmp_path / "raw",
         tmp_path / "logs",
+        tmp_path / "alerts.yaml",  # not there: alerts are skipped
         throttle=Throttle(interval=0),
         sleep=lambda seconds: None,
     )
 
     assert exit_code == 0
     assert [status for _, status, _ in states(db)] == ["open"] * 3  # the fixture's 3 jobs
+    assert "Alerts skipped: " in capsys.readouterr().out

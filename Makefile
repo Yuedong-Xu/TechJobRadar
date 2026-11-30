@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch load run test lint
+.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -41,7 +41,19 @@ fetch:
 load:
 	$(PYTHON) -m techjobradar.cli load
 
-# One full local cycle: fetch every watched board, then load the results.
+# Send each new posting that matches config/alerts.yaml to Telegram, once (docs/alerts.md).
+alert:
+	$(PYTHON) -m techjobradar.cli alert
+
+# Print what `make alert` would send now. Sends and records nothing; needs no Telegram settings.
+alert-preview:
+	$(PYTHON) -m techjobradar.cli alert --preview
+
+# Check the bot token, print the bot's link, and show who messaged it lately (docs/alerts.md).
+telegram-chat-id:
+	$(PYTHON) -m techjobradar.cli telegram-chat-id
+
+# One full local cycle: fetch every watched board, load the results, then send alerts.
 run:
 	$(PYTHON) -m techjobradar.cli run
 

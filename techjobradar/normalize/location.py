@@ -1,13 +1,15 @@
-"""Decide whether a job is in Canada, from the location fields each ATS gives.
+"""Decide where a job is (in Canada, in Ontario, remote) from the location fields each ATS gives.
 
 Two steps, kept apart so each can be tested on its own:
 
 1. job_place() reads a raw job the way its ATS stores locations (docs/sources.md) and returns
    a Place, which looks the same whatever the ATS.
-2. is_in_canada() decides from a Place alone.
+2. is_in_canada(), is_in_ontario() and is_remote() decide from a Place alone. Each trusts a
+   structured field first, such as Lever's country, and falls back to the location texts.
 
-Discovery uses it to count a board's postings in Canada (config/discovery.yaml). Alerts and
-the app can reuse it later.
+Discovery uses is_in_canada() to count a board's postings in Canada (config/discovery.yaml).
+The loader stores all three answers in core.jobs, so alerts (and later the app) can filter on
+them: the raw fields they come from are not stored.
 """
 
 import re
@@ -19,11 +21,12 @@ from techjobradar.normalize.fields import dicts, get_path, strings
 
 @dataclass(frozen=True)
 class Place:
-    """Where a job is, as its ATS describes it: everything the Canada check looks at."""
+    """Where a job is, as its ATS describes it: everything the location checks look at."""
 
     texts: tuple[str, ...]  # location names as written, e.g. "Toronto, ON" or "Remote - US"
     countries: tuple[str, ...]  # structured country fields: "CA" (Lever), "Canada" (Ashby)
     remote: bool | None  # True: remote; False: on-site or hybrid; None: the ATS doesn't say
+    regions: tuple[str, ...] = ()  # structured province or state fields: "Ontario" (Ashby)
 
 
 NOWHERE = Place(texts=(), countries=(), remote=None)
@@ -53,10 +56,12 @@ def job_place(source: str, job: Any) -> Place:
     if source == "ashby":
         places = [job, *dicts(job.get("secondaryLocations"))]
         texts = [place.get("location") for place in places]
-        countries = [
-            get_path(place, "address", "postalAddress", "addressCountry") for place in places
-        ]
-        return Place(strings(texts), strings(countries), _remote(job))
+        addresses = [get_path(place, "address", "postalAddress") for place in places]
+        countries = [get_path(address, "addressCountry") for address in addresses]
+        # Some jobs name Ontario only here: 66 Ashby jobs in Canada in the Step 4 data, such as
+        # "Canada" (hybrid) with the region "Ontario".
+        regions = [get_path(address, "addressRegion") for address in addresses]
+        return Place(strings(texts), strings(countries), _remote(job), strings(regions))
     return NOWHERE
 
 
@@ -110,9 +115,52 @@ def is_in_canada(place: Place) -> bool:
     if any(is_canadian_country(country) for country in place.countries):
         return True
     # Remote counts only when Canada is named ("Remote - Canada", or country CA). Plain
-    # "Remote" usually means the company's home country. place.remote is for alerts (Step 5),
-    # which can opt into remote jobs anywhere.
+    # "Remote" usually means the company's home country. Alerts can still opt into remote
+    # jobs anywhere, through is_remote().
     return any(mentions_canada(text) for text in place.texts)
+
+
+# Words that mean Ontario in a location text: the province, and cities big enough, or unusual
+# enough, to mean Ontario on their own. London and Hamilton are left out (England, New Zealand);
+# they count through the province code, as in "London, ON".
+_ONTARIO_WORDS = re.compile(
+    r"\b(ontario|toronto|gta|greater toronto area|ottawa|waterloo|kitchener|mississauga"
+    r"|markham|vaughan|oakville|richmond hill|brampton|guelph)\b",
+    re.IGNORECASE,
+)
+
+# Ontario's code after a comma, as in "Oshawa, ON". Upper case only, as for _PROVINCE_CODE.
+_ONTARIO_CODE = re.compile(r",\s*ON\b")
+
+# Structured region values that mean Ontario: Ashby writes the name or the code.
+_ONTARIO_REGIONS = {"on", "ontario"}
+
+_REMOTE_WORD = re.compile(r"\bremote\b", re.IGNORECASE)
+
+
+def mentions_ontario(text: str) -> bool:
+    """Return True if a location text names Ontario or a city in it."""
+    text = _LOOKALIKES.sub("", text)
+    return any(pattern.search(text) for pattern in (_ONTARIO_WORDS, _ONTARIO_CODE))
+
+
+def is_in_ontario(place: Place) -> bool:
+    """Return True if a job names a place in Ontario, in a structured region or a location text."""
+    # Any one signal is enough, as for Canada: a job can list several places.
+    if any(region.casefold() in _ONTARIO_REGIONS for region in place.regions):
+        return True
+    return any(mentions_ontario(text) for text in place.texts)
+
+
+def is_remote(place: Place) -> bool:
+    """Return True if a job is remote.
+
+    The ATS's workplace type decides when it gives one. Greenhouse never does, so then a
+    location text that says "remote", such as "Remote - Canada", decides.
+    """
+    if place.remote is not None:
+        return place.remote
+    return any(_REMOTE_WORD.search(text) for text in place.texts)
 
 
 def _remote(job: dict[str, Any]) -> bool | None:

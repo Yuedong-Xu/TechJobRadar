@@ -1,7 +1,7 @@
 """Prove the config loaders handle mistakes the way config.py promises.
 
 The company lists keep every valid entry and report every invalid one with a reason.
-Discovery's rules are all or nothing: any mistake raises ConfigError.
+Discovery's rules and the alert rules are all or nothing: any mistake raises ConfigError.
 
 Each test writes a small YAML file to pytest's temporary folder (tmp_path), so the tests
 never read your real, gitignored config files.
@@ -15,8 +15,11 @@ import pytest
 from techjobradar.config import (
     CONFIG_DIR,
     DISCOVERY_FILE,
+    AlertPlaces,
+    AlertRules,
     AutoApproveRules,
     ConfigError,
+    load_alert_rules,
     load_discovery_rules,
     load_seeds,
     load_simplify_lists,
@@ -311,3 +314,86 @@ def test_yc_oss_settings_come_from_the_file(tmp_path: Path) -> None:
 def test_any_mistake_in_yc_oss_raises(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
         load_yc_oss(write_yaml(tmp_path, text))
+
+
+# Alert rules: all or nothing, like discovery's.
+
+PLACES = "places: {canada: false, ontario: true, remote_canada: true, remote_anywhere: false}"
+
+
+def test_the_example_alert_rules_are_valid() -> None:
+    rules = load_alert_rules(CONFIG_DIR / "alerts.example.yaml")
+
+    assert "software engineer" in rules.roles
+    assert rules.levels == []  # every level
+    assert rules.places == AlertPlaces(
+        canada=True, ontario=False, remote_canada=False, remote_anywhere=False
+    )
+
+
+def test_alert_rules_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        f"""
+        roles: ["  data engineer "]
+        levels: [intern, co-op]
+        exclude: []
+        {PLACES}
+        """,
+    )
+
+    rules = load_alert_rules(path)
+
+    assert rules == AlertRules(
+        roles=["data engineer"],  # spaces around a phrase are trimmed
+        levels=["intern", "co-op"],
+        exclude=[],
+        places=AlertPlaces(canada=False, ontario=True, remote_canada=True, remote_anywhere=False),
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (f"role: [x]\nlevels: []\nexclude: []\n{PLACES}", "role: Extra inputs are not permitted"),
+        (f"roles: []\nlevels: []\nexclude: []\n{PLACES}", "roles: List should have at least 1"),
+        (
+            f"roles: ['  ']\nlevels: []\nexclude: []\n{PLACES}",
+            "roles.0: String should have at least 1 character",
+        ),
+        (
+            f"roles: [x]\nlevels: [no]\nexclude: []\n{PLACES}",
+            "levels.0: Input should be a valid string",
+        ),
+        (f"roles: [x]\nlevels:\nexclude: []\n{PLACES}", "levels: Input should be a valid list"),
+        (
+            "roles: [x]\nlevels: []\nexclude: []\n"
+            "places: {canada: false, ontario: true, remote_canada: true}",
+            "places.remote_anywhere: Field required",
+        ),
+        (
+            "roles: [x]\nlevels: []\nexclude: []\n"
+            "places: {canada: false, ontario: false, remote_canada: false, remote_anywhere: false}",
+            "switch at least one on",
+        ),
+        ("", "Input should be a valid dictionary"),
+    ],
+    ids=[
+        "misspelt_key",
+        "no_roles",
+        "blank_phrase",
+        "no_is_not_a_phrase",  # YAML reads a bare no as False
+        "empty_levels_key",
+        "missing_switch",
+        "every_place_off",
+        "empty_file",
+    ],
+)
+def test_any_mistake_in_alert_rules_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_alert_rules(write_yaml(tmp_path, text))
+
+
+def test_missing_alert_rules_say_how_to_create_them(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="Create it from alerts.example.yaml"):
+        load_alert_rules(tmp_path / "alerts.yaml")

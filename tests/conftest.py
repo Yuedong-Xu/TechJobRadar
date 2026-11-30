@@ -12,7 +12,19 @@ from techjobradar.db.connection import get_database_url
 from techjobradar.db.migrate import run_migrations
 
 # Every table tests may write to. The db fixture empties them before each test.
-TABLES = ("core.jobs", "core.companies")
+TABLES = ("ops.alerts_sent", "core.jobs", "core.companies")
+
+
+@pytest.fixture(autouse=True)
+def no_real_telegram(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide your real Telegram settings from every test.
+
+    `make test` exports .env, which holds your bot token and chat id once alerts are set up.
+    Without them, no test can message your real chat, even one that forgets to fake Telegram.
+    A test that needs settings sets fake ones itself.
+    """
+    monkeypatch.delenv("TJR_TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TJR_TELEGRAM_CHAT_ID", raising=False)
 
 
 @pytest.fixture

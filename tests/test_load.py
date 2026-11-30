@@ -139,6 +139,19 @@ def test_bad_jobs_are_left_out_and_logged(
     assert skipped == [(1, "no id"), (2, "repeats id 1"), (3, "no title")]
 
 
+def test_where_a_posting_is_is_stored_and_overwritten(db: psycopg.Connection) -> None:
+    query = "SELECT in_canada, in_ontario, remote FROM core.jobs"
+    load_envelope(db, envelope([job(1)], hour=0))  # Toronto, ON
+
+    assert db.execute(query).fetchall() == [(True, True, False)]
+
+    # The posting moves: now remote, open in the US and, through an office, in Canada.
+    moved = {**job(1), "location": {"name": "Remote US"}, "offices": [{"name": "Remote Canada"}]}
+    load_envelope(db, envelope([moved], hour=1))
+
+    assert db.execute(query).fetchall() == [(True, False, True)]
+
+
 def test_a_token_spelled_differently_is_the_same_board(db: psycopg.Connection) -> None:
     load_envelope(db, envelope([job(1)], hour=0, token="Acme"))
 

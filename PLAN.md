@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Next is Step 5; rework Steps 6–9 before starting Step 6. Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Next: rework Steps 6–9 with the new direction, then start Step 6. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -20,7 +20,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 2 ✅ | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
 | 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 ✅ | Remember: load into PostgreSQL, compare with the last run, keep each posting's current state and mark it open or closed (no history) | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
-| 5 | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
+| 5 ✅ | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
 | 6 | Automate on AWS: hourly fetch, daily discovery, alarms, README. This is v0.1, the version I apply with | It runs for three days with my laptop off | Phase 2 |
 | 7 | Market analytics: extract skills, role, seniority and salary; build the daily and weekly metric tables with dbt | Every question in §4.1 can be answered with one query | Phase 3 |
 | 8 | Warehouse and BI: Redshift Serverless for analytics (same dbt project), a Step Functions chain for the daily load, Tableau over ODBC, plus a Python ODBC check | A Tableau dashboard reads live from Redshift through the ODBC driver | Phase 3 |
@@ -138,23 +138,29 @@ A Lambda inside a VPC can't reach the internet or most AWS APIs without a NAT ga
 - "load" (writes to RDS) runs inside the VPC.
 - S3 connects them through a free gateway endpoint and S3 events.
 
-**5. Alerts are idempotent.**
-Each posting is alerted at most once, recorded in `ops.alerts_sent`.
+**5. Alerts are idempotent (built in Step 5, `docs/alerts.md`).**
+- Each posting is alerted at most once per channel. `ops.alerts_sent` records every alert, and its primary key (job_id, channel) refuses a second one.
+- Each Telegram message is sent in one transaction: insert its postings' rows, send, commit.
+  - A failed send rolls back, so the next run sends those postings.
+  - A second run at the same moment fails on the primary key before it sends.
+- Exactly once isn't possible with an outside service. If Telegram accepted a message but its answer was lost, the next run sends it again.
+- Committing first and sending after would lose alerts whenever Telegram is down. A rare duplicate is the smaller harm.
 
 ---
 
 ## 3. Data model
 
-Built in Step 4 (`sql/migrations/0002_create_core_tables.sql`, where every column is described):
+Built in Steps 4 and 5 (`sql/migrations/`, where every column is described):
 
 | Table | Purpose |
 |---|---|
 | `core.companies` | One row per job board: company_id, source, board_token, name, last_run_id (the newest run loaded; that run and older ones are skipped), empty_since (when a suspicious empty began) |
-| `core.jobs` | One row per posting, holding its latest fields: company_id, source_job_id, title, location, department, employment_type and workplace_type (as the ATS writes them), url, posted_at, status (open / closed), first_seen_at, last_seen_at, closed_at, missed_runs |
+| `core.jobs` | One row per posting, holding its latest fields: company_id, source_job_id, title, location, department, employment_type and workplace_type (as the ATS writes them), url, posted_at, status (open / closed), first_seen_at, last_seen_at, closed_at, missed_runs. Step 5 added in_canada, in_ontario and remote: where the posting is, judged at load from every location field of the raw job |
+| `ops.alerts_sent` | One row per posting alerted on a channel: job_id, channel, sent_at (Step 5) |
+
+A new column fills itself on the next run, because every load overwrites the postings it sees. Step 5's location columns fill that way.
 
 Added only when a step needs them:
-- `ops.alerts_sent` (job_id, channel, sent_at) in Step 5.
-- Columns that alerts need, such as a parsed location or an employment-type category, in Step 5. Every run overwrites the open postings, so a new column fills itself on the next run.
 - `ops.ingestion_runs`, `ops.dq_results`, `core.company_candidates`, a skills dictionary and mart views, if the reworked later steps still need them. For now the raw files and JSON logs record every fetch and load.
 
 ---
@@ -172,7 +178,10 @@ Added only when a step needs them:
 - **Idempotent loads.** Each raw file is loaded in one transaction. A file whose run, or a later one, is already loaded for its board is skipped, so loading a file twice changes nothing. Every stored time comes from the file's fetch time, never the clock.
 - **Normalization.**
   - Step 4 stores each field as the ATS writes it, only tidied: whitespace, and one spelling for workplace types. A job without an id or title is left out and logged with the reason.
-  - Location: parse into city, province, country and remote_type (onsite / hybrid / remote-Canada / remote-other). Step 5, for alerts.
+  - Location (Step 5): three facts per posting, in_canada, in_ontario and remote (`techjobradar/normalize/location.py`).
+    - Each trusts a structured field first: Lever's country, Ashby's address country and region, the workplace type.
+    - Then it reads the location texts, including Greenhouse's offices, which the stored location leaves out.
+    - City and province columns wait until a step needs them.
   - Employment type and seniority: derive from structured fields first, then from the title.
 - **Salary.**
   - Use structured compensation fields where they exist (for example, Ashby); otherwise parse the description text.
@@ -182,10 +191,14 @@ Added only when a step needs them:
 - **Skills.**
   - A dictionary in `skills.yaml` with word-boundary matching, plus explicit special cases: Go, R, C#, C++, .NET, and Java vs JavaScript.
   - Measure precision and recall on a hand-labelled sample of 50 postings, and record the numbers in the docs.
-- **Alert rules (`alerts.yaml`).**
-  - Include keywords: data engineer, analytics engineer, data platform, backend, intern, co-op.
-  - Locations: Toronto, GTA, Ontario, remote-Canada.
-  - Exclude: senior, staff, principal, manager.
+- **Alert rules (`config/alerts.yaml`, built in Step 5; see `docs/alerts.md`).**
+  - A posting is sent when all four hold:
+    - its title contains one of `roles`;
+    - it contains one of `levels`, if any are listed;
+    - it contains none of `exclude`;
+    - one of the `places` switched on fits it (canada, ontario, remote_canada, remote_anywhere).
+  - For now (decided 2026-11-30): co-op and intern tech roles in Ontario or remote for Canada, and no remote roles outside Canada. That matched 32 open postings.
+  - "New" means not sent yet. The first run sends every posting that matches today, and a rule change sends the postings that start matching.
 - **Resilience.** Timeouts on every request; exponential backoff with jitter; a per-source concurrency limit. A failing source is marked failed for the run and never blocks the others.
 - **Reconciliation.** After each load, the open postings stored as seen in a run must equal the valid postings the API returned. Postings missed once stay open, so they are not counted. Checked by hand on 2026-11-30: all 411 boards matched. Not automated yet.
 - **Data-quality rules.**
@@ -248,8 +261,8 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - One bulk discovery run over every seed source, with the auto-approval rules (Step 3, done).
 - Normalization and the schema (Step 4, done).
 - Loading each posting's current state, the closing rule, and suspicious-empty handling (Step 4, done).
-- Alerts by email or Telegram from local runs.
-- `techjobradar run` CLI (Step 4, done; alerts join it in Step 5).
+- Alerts by Telegram from local runs (Step 5, done).
+- `techjobradar run` CLI (Step 4, done; alerts joined it in Step 5).
 - Fixture-based tests, including closing and reopening scenarios.
 
 **Learn:** REST and JSON, schema design, state diffing, SCD type 1 (current state only), idempotency, transactions, pytest.
@@ -386,7 +399,7 @@ techjobradar/
 │   ├── normalize/               # location (the Canada check), employment type, salary, skills
 │   ├── load/                    # load raw files into current state; closing rule
 │   ├── quality/                 # DQ rules + reconciliation
-│   ├── alerts/
+│   ├── alerts/                  # rules (matching), telegram (messages), notify (send once)
 │   ├── ops/                     # runs, logging
 │   └── cli.py
 ├── sql/                         # numbered migrations + mart views
@@ -414,6 +427,7 @@ techjobradar/
 |---|---|
 | `README.md` | The problem, what's real, architecture, quickstart, screenshots, findings |
 | `docs/sources.md` | Each source: endpoint, fields, limits, terms, quirks |
+| `docs/alerts.md` | Telegram setup, the alert rules, and how each posting is sent once |
 | `docs/data-dictionary.md` | Every table and column |
 | `docs/metrics.md` | Definition of every §4.1 metric, plus the metric rules |
 | `docs/adding-a-source.md` | Step-by-step guide for onboarding a new source |
@@ -450,7 +464,7 @@ techjobradar/
 - [ ] Three sources load hourly on AWS without supervision
 - [x] Re-running a load is idempotent (test + demo)
 - [x] Closing, reopening and suspicious-empty rules are tested
-- [ ] New matching postings reach my phone, once each
+- [x] New matching postings reach my phone, once each (from local runs; on AWS in Step 6)
 - [ ] Every run is logged, with DQ and reconciliation results
 - [ ] Failures raise alarms, and the runbook covers them
 - [ ] README, sources doc and data dictionary are written

@@ -10,6 +10,50 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-11-30: A test assumed job_id has no gaps
+
+- **Symptom:** an alert test expected the second posting it loaded to have job_id 2. It had 3.
+- **Cause:**
+  - `INSERT ... ON CONFLICT DO UPDATE` takes the next identity number before it finds the conflict. The number stays used even when the row ends as an update.
+  - Every load upserts every posting it sees, so `core.jobs.job_id` skips numbers.
+  - Sequences ignore transactions on purpose, so concurrent inserts never wait for each other.
+- **Fix:** the tests identify postings by their id on the board (`source_job_id`). No product code relied on job_id being without gaps.
+- **How it was found:** the failing test, then a demo on a temporary table: insert 'a', upsert 'a' again (an update), insert 'b'. 'b' got id 3.
+- **AI-written code involved?** Yes. Claude Code wrote the test and its assumption. The lesson: a surrogate key names a row; it is not a counter.
+
+---
+
+## 2026-11-30: A reserved logging key would have crashed the first real alert
+
+- **Symptom:** none yet. While writing the alert-log test, Claude Code noticed its own call `logger.info("alert sent", extra={"message": number, ...})`.
+- **Cause:**
+  - `message` is an attribute of every log record, so logging raises `KeyError: "Attempt to overwrite 'message' in LogRecord"`.
+  - The error happens only when the record is built, that is, when INFO is enabled. A script at the default WARNING level ran the call without error.
+  - Our JSON logs enable INFO (`ops/logs.py`), so the first real alert would have crashed.
+- **Fix:** the key is now `part`. The alert-log test reads `part` and `postings` from the real JSON log, so the call runs at INFO in the tests.
+- **How it was found:** reading the code while writing the test, then reproducing it: no error at WARNING, `KeyError` at INFO.
+- **AI-written code involved?** Yes. Claude Code wrote the call. The lesson: code that runs only at some log level is still code; test it at the level the real run uses.
+
+---
+
+## 2026-11-30: The Telegram bot token would have been written to the JSON logs
+
+- **Symptom:** none, because it was caught while planning Step 5. The fetch logs held 444 lines from the `httpx` logger, such as `HTTP Request: GET https://api.lever.co/v0/postings/eqbank?mode=json "HTTP/1.1 200 OK"`.
+- **Cause:**
+  - httpx logs the URL of every request at INFO.
+  - `json_logging` (`ops/logs.py`) sets the root logger to INFO, so those lines reach our files.
+  - Telegram's Bot API puts the token in the URL path (`/bot<token>/sendMessage`).
+- **Fix:** `techjobradar/alerts/telegram.py`
+  - quiets the httpx logger during each call;
+  - keeps URLs out of its error messages: `raise ... from None` hides httpx's own exception, which holds the URL;
+  - keeps the token out of `repr`.
+
+  Tests check that neither the alert log nor any error holds the token. With the logger guard removed, the log test fails and shows the token in the captured line.
+- **How it was found:** reading `data/logs/fetch-*.jsonl` before designing the Telegram client.
+- **AI-written code involved?** Partly. Claude Code wrote `json_logging` in Step 2, and enabling INFO there is what lets the httpx lines through. The lesson: a secret in a URL goes wherever the URL is logged.
+
+---
+
 ## 2026-11-29: Tests wrote their probe history into the real data folder
 
 - **Symptom:** after adding resumable discovery, one end-to-end test failed: "Nobody" was never probed, because the run said it had been probed already.

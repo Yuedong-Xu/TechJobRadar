@@ -4,6 +4,10 @@ Each ATS names its fields differently (docs/sources.md): the title is "title" on
 and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUrl", and so on.
 This module is the one place that knows those names, so the loader can treat every source the
 same way. Values are only tidied (whitespace, one spelling for workplace types), never guessed.
+
+The exception is where a job is: in_canada, in_ontario and remote are judged by location.py
+from every location field of the raw job, including fields the location text leaves out,
+such as Greenhouse's offices. They have to be judged here, because the raw job isn't stored.
 """
 
 from collections.abc import Callable
@@ -12,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from techjobradar.normalize.fields import clean_text, dicts, get_path, strings
+from techjobradar.normalize.location import is_in_canada, is_in_ontario, is_remote, job_place
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,9 @@ class Posting:
     workplace_type: str | None  # "remote", "hybrid" or "onsite" when the ATS says
     url: str | None
     posted_at: datetime | None  # the ATS's own date, always with a time zone
+    in_canada: bool  # in Canada, or remote and open to people in Canada
+    in_ontario: bool  # names a place in Ontario
+    remote: bool  # remote, by the ATS's workplace type, else by the location text
 
 
 class InvalidPosting(ValueError):
@@ -47,6 +55,7 @@ def read_posting(source: str, job: Any) -> Posting:
     title = clean_text(fields["title"])
     if title is None:
         raise InvalidPosting("no title")
+    place = job_place(source, job)
     return Posting(
         source_job_id=source_job_id,
         title=title,
@@ -56,6 +65,9 @@ def read_posting(source: str, job: Any) -> Posting:
         workplace_type=_workplace(fields["workplace_type"]),
         url=clean_text(fields["url"]),
         posted_at=fields["posted_at"],
+        in_canada=is_in_canada(place),
+        in_ontario=is_in_ontario(place),
+        remote=is_remote(place),
     )
 
 

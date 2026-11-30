@@ -1,7 +1,8 @@
 """Command-line entry point. Run its commands through make, so .env is loaded.
 
-`make discover`, `make fetch`, `make load` and `make run` run
-`python -m techjobradar.cli <command>` with the command of the same name.
+`make discover`, `make fetch`, `make load`, `make alert`, `make telegram-chat-id` and
+`make run` run `python -m techjobradar.cli <command>` with the command of the same name;
+`make alert-preview` runs `alert --preview`.
 """
 
 import argparse
@@ -19,7 +20,22 @@ from pathlib import Path
 import httpx
 import psycopg
 
+from techjobradar.alerts.notify import pending_jobs, send_and_record
+from techjobradar.alerts.rules import Matcher
+from techjobradar.alerts.telegram import (
+    SECONDS_BETWEEN_MESSAGES,
+    Message,
+    TelegramChat,
+    TelegramError,
+    bot_token,
+    bot_username,
+    build_messages,
+    make_telegram_client,
+    recent_chats,
+    send_message,
+)
 from techjobradar.config import (
+    ALERTS_FILE,
     AUTO_WATCHLIST_NAME,
     DISCOVERY_FILE,
     SEED_LINKS_FILE,
@@ -27,6 +43,7 @@ from techjobradar.config import (
     WATCHLIST_FILE,
     ConfigError,
     WatchedBoard,
+    load_alert_rules,
     load_discovery_rules,
     load_watchlist,
 )
@@ -94,10 +111,26 @@ def main(argv: list[str] | None = None) -> int:
     load.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder of raw responses")
     load.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON log")
 
-    run = commands.add_parser("run", help="fetch every watched board, then load the results")
+    alert = commands.add_parser(
+        "alert", help="send each new posting that matches config/alerts.yaml to Telegram, once"
+    )
+    alert.add_argument("--alerts", type=Path, default=ALERTS_FILE, help="alert rules to read")
+    alert.add_argument(
+        "--preview", action="store_true", help="print the messages instead; send and record nothing"
+    )
+    alert.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON log")
+
+    commands.add_parser(
+        "telegram-chat-id", help="show the chat id of everyone who messaged your bot lately"
+    )
+
+    run = commands.add_parser(
+        "run", help="fetch every watched board, load the results, then send alerts"
+    )
     run.add_argument("--watchlist", type=Path, default=WATCHLIST_FILE, help="watchlist to read")
     run.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder for raw responses")
     run.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON logs")
+    run.add_argument("--alerts", type=Path, default=ALERTS_FILE, help="alert rules to read")
 
     args = parser.parse_args(argv)
     try:
@@ -105,8 +138,12 @@ def main(argv: list[str] | None = None) -> int:
             return run_fetch(args.watchlist, args.raw_dir, args.log_dir)
         if args.command == "load":
             return run_load(args.raw_dir, args.log_dir)
+        if args.command == "alert":
+            return run_alert(args.alerts, args.log_dir, preview=args.preview)
+        if args.command == "telegram-chat-id":
+            return run_telegram_chat_id()
         if args.command == "run":
-            return run_cycle(args.watchlist, args.raw_dir, args.log_dir)
+            return run_cycle(args.watchlist, args.raw_dir, args.log_dir, args.alerts)
         return run_discover(args.seeds, args.out_dir)
     except (ConfigError, RuntimeError) as error:
         # A missing file or setting: show the message, not a traceback.
@@ -359,18 +396,144 @@ def run_cycle(
     watchlist_path: Path,
     raw_dir: Path,
     log_dir: Path,
+    alerts_path: Path,
     *,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """One full local cycle: fetch every watched board, then load everything landed.
+    """One full local cycle: fetch every watched board, load everything landed, send alerts.
 
-    Returns the worse of the two exit codes, so either step needing a look gives 1.
+    Alerts are skipped, with a note, if there is no alerts file. alerts_path has no default,
+    so a test can't send real alerts by forgetting it. Returns the worst exit code, so any
+    step needing a look gives 1.
     """
     fetch_code = run_fetch(watchlist_path, raw_dir, log_dir, throttle=throttle, sleep=sleep)
     print("\nLoading into PostgreSQL ...", flush=True)
     load_code = run_load(raw_dir, log_dir)
-    return max(fetch_code, load_code)
+    if not alerts_path.exists():
+        print(
+            f"\nAlerts skipped: {os.path.relpath(alerts_path)} not found."
+            " Create it from alerts.example.yaml to get alerts."
+        )
+        return max(fetch_code, load_code)
+    print("\nSending alerts ...", flush=True)
+    alert_code = run_alert(alerts_path, log_dir, sleep=sleep)
+    return max(fetch_code, load_code, alert_code)
+
+
+def run_alert(
+    alerts_path: Path,
+    log_dir: Path,
+    *,
+    preview: bool = False,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Send each open posting that matches the alert rules and wasn't sent before, once.
+
+    The postings go out newest posted first, in Telegram messages of up to 4096 characters.
+    Each message is recorded in ops.alerts_sent in the same transaction that sends it
+    (alerts/notify.py). With preview, the messages are printed instead: nothing is sent or
+    recorded, and no Telegram settings are needed. Returns 1 if a message couldn't be sent;
+    its postings stay unsent, and the next run tries them again.
+    """
+    matcher = Matcher.from_rules(load_alert_rules(alerts_path))  # a mistake stops the run here
+    chat = None if preview else TelegramChat.from_env()  # and so does a missing setting
+    with connect(autocommit=True) as conn:
+        pending = pending_jobs(conn)
+        messages = build_messages([job for job in pending if matcher.matches(job)])
+        unplaced = sum(1 for job in pending if job.in_canada is None)
+        if unplaced:
+            print(
+                f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
+                " columns existed, until a load sees them again."
+            )
+        if not messages:
+            print("Alerts: no new matching postings.")
+            return 0
+        postings = sum(len(message.job_ids) for message in messages)
+        if chat is None:
+            print("\n\n".join(message.text for message in messages))
+            print(
+                f"\nPreview: {postings} postings in {len(messages)} messages."
+                " Nothing was sent or recorded."
+            )
+            return 0
+        return _send_messages(conn, chat, messages, log_dir, sleep)
+
+
+def _send_messages(
+    conn: psycopg.Connection,
+    chat: TelegramChat,
+    messages: list[Message],
+    log_dir: Path,
+    sleep: Callable[[float], None],
+) -> int:
+    """Send the messages in order, each in its own transaction; stop at the first failure.
+
+    Messages already sent stay recorded. The one that failed, and those after it, stay unsent.
+    """
+    run_id = new_run_id()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"alert-{run_id}.jsonl"
+    with (
+        make_telegram_client() as client,
+        log_path.open("w", encoding="utf-8") as log_file,
+        json_logging(run_id, log_file),
+    ):
+        for number, message in enumerate(messages, start=1):
+            if number > 1:
+                sleep(SECONDS_BETWEEN_MESSAGES)  # Telegram's limit for one chat
+            try:
+                send_and_record(
+                    conn,
+                    message,
+                    lambda text: send_message(client, chat, text),
+                    sent_at=datetime.now(UTC),
+                )
+            except (TelegramError, psycopg.Error) as error:
+                logger.error("alert not sent", extra={"part": number, "error": str(error)})
+                print(
+                    f"Needs a look: message {number}/{len(messages)} wasn't sent ({error})."
+                    " Its postings, and any after it, stay unsent; the next run tries again."
+                )
+                return 1
+            logger.info("alert sent", extra={"part": number, "postings": len(message.job_ids)})
+            print(f"  sent message {number}/{len(messages)}: {len(message.job_ids)} postings")
+    postings = sum(len(message.job_ids) for message in messages)
+    print(f"Alerts: sent {postings} new postings in {len(messages)} messages.")
+    print(f"JSON log: {os.path.relpath(log_path)}")
+    return 0
+
+
+def run_telegram_chat_id() -> int:
+    """Print the bot's link, and the chat id of everyone who messaged the bot lately.
+
+    Needs only the bot token, and checks it first: Telegram refuses getMe for a wrong token.
+    Returns 1 if nobody has messaged the bot in the last 24 hours.
+    """
+    token = bot_token()
+    with make_telegram_client() as client:
+        try:
+            username = bot_username(client, token)
+        except TelegramError as error:
+            raise TelegramError(
+                f"{error}. If Telegram says Unauthorized or Not Found, check"
+                " TJR_TELEGRAM_BOT_TOKEN in .env: the whole token from @BotFather, with no"
+                " quotes or spaces."
+            ) from None
+        chats = recent_chats(client, token)
+    link = f"https://t.me/{username}"
+    print(f"Your bot: @{username} ({link})")
+    if not chats:
+        print(
+            f"No messages yet. Open {link}, press Start (or send any message), then run this"
+            " again within 24 hours."
+        )
+        return 1
+    for chat_id, name in chats:
+        print(f"chat id {chat_id}: {name}")
+    print("Add yours to .env as TJR_TELEGRAM_CHAT_ID=<chat id>.")
+    return 0
 
 
 @dataclasses.dataclass(frozen=True)
