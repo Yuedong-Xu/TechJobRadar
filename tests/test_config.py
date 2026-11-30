@@ -1,4 +1,7 @@
-"""Prove the config loaders keep every valid entry and report every invalid one with a reason.
+"""Prove the config loaders handle mistakes the way config.py promises.
+
+The company lists keep every valid entry and report every invalid one with a reason.
+Discovery's rules are all or nothing: any mistake raises ConfigError.
 
 Each test writes a small YAML file to pytest's temporary folder (tmp_path), so the tests
 never read your real, gitignored config files.
@@ -9,7 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from techjobradar.config import CONFIG_DIR, ConfigError, load_seeds, load_watchlist
+from techjobradar.config import (
+    CONFIG_DIR,
+    DISCOVERY_FILE,
+    AutoApproveRules,
+    ConfigError,
+    load_discovery_rules,
+    load_seeds,
+    load_watchlist,
+)
 
 
 def write_yaml(tmp_path: Path, text: str) -> Path:
@@ -128,3 +139,71 @@ def test_unreadable_file_raises_config_error(tmp_path: Path, text: str, message:
 def test_missing_file_says_how_to_create_it(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="Create it from watchlist.example.yaml"):
         load_watchlist(tmp_path / "watchlist.yaml")
+
+
+def test_committed_discovery_rules_are_valid() -> None:
+    # discovery.yaml is committed as it is, with no .example copy, so test the real file.
+    # load_discovery_rules raises ConfigError if anything in it is wrong.
+    load_discovery_rules(DISCOVERY_FILE)
+
+
+def test_discovery_rules_come_from_the_file(tmp_path: Path) -> None:
+    # Values unlike the committed ones, to prove they are read and not defaults.
+    path = write_yaml(
+        tmp_path,
+        """
+        auto_approve:
+          min_canada_postings: 3
+          allow_guessed_tokens: true
+        """,
+    )
+
+    rules = load_discovery_rules(path)
+
+    assert rules == AutoApproveRules(min_canada_postings=3, allow_guessed_tokens=True)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "auto_approve: {min_canada_postings: 0, allow_guessed_tokens: false}",
+            "min_canada_postings: Input should be greater than or equal to 1",
+        ),
+        (
+            "auto_approve: {min_canada_postings: yes, allow_guessed_tokens: false}",
+            "min_canada_postings: Input should be a valid integer",
+        ),
+        (
+            "auto_approve: {min_canada_postings: 1, allow_guessed_tokens: maybe}",
+            "allow_guessed_tokens: Input should be a valid boolean",
+        ),
+        (
+            "auto_approve: {min_canda_postings: 1, allow_guessed_tokens: false}",
+            "min_canda_postings: Extra inputs are not permitted",
+        ),
+        (
+            "auto_approve:",
+            "min_canada_postings: Field required; allow_guessed_tokens: Field required",
+        ),
+        ("rules: {min_canada_postings: 1}", "needs a top-level 'auto_approve:' section"),
+        ("auto_approve: [1, false]", "has the wrong shape"),
+    ],
+    ids=[
+        "zero",
+        "yes_is_not_a_number",
+        "maybe_is_not_a_bool",
+        "misspelt_field",
+        "empty_section",
+        "wrong_section",
+        "list_instead_of_fields",
+    ],
+)
+def test_any_mistake_in_discovery_rules_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_discovery_rules(write_yaml(tmp_path, text))
+
+
+def test_missing_discovery_rules_say_to_restore_them(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="restore it with `git restore config/discovery.yaml`"):
+        load_discovery_rules(tmp_path / "discovery.yaml")

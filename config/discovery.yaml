@@ -1,0 +1,18 @@
+# Discovery's auto-approval rules (PLAN §1.1, CLAUDE.md hard rule 9).
+#
+# `make discover` probes every candidate board. A board that passes every rule below is
+# tracked automatically: discovery adds it to config/watchlist.auto.yaml. Every other board
+# waits in the discovery report for your review; nothing is rejected automatically.
+#
+# This file holds no personal data, so it is committed. Change the rules here, not in code.
+
+auto_approve:
+  # The minimum number of postings in Canada the board must have, counting remote roles
+  # that are open to Canada. Must be 1 or more.
+  min_canada_postings: 1
+
+  # Whether a board found by guessing a token from a company name can be approved
+  # automatically. A guessed token can belong to another company with the same name, so
+  # false sends those boards to review. Boards read from a link (a careers_url, a GitHub
+  # list or config/seed_links.txt) are not affected by this rule.
+  allow_guessed_tokens: false
