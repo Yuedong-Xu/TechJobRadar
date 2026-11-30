@@ -12,14 +12,16 @@ import httpx
 import pytest
 import respx
 
-from techjobradar.config import SimplifyList
+from techjobradar.config import Seed, SimplifyList
 from techjobradar.connectors.http_client import MAX_RETRIES
 from techjobradar.discovery.seed_lists import (
     ListContents,
     ListDownload,
     ListedBoard,
+    YcOssSeeds,
     boards_in_listings,
     download_list,
+    seeds_from_yc_oss,
 )
 
 
@@ -69,6 +71,41 @@ def test_a_file_that_is_not_a_list_raises() -> None:
     # A JSON object instead of an array means the format changed: say so, don't return nothing.
     with pytest.raises(ValueError, match="expected a list of postings, got dict"):
         boards_in_listings({"postings": []})
+
+
+# --- Seeds from yc-oss ---
+
+YC_COMPANIES = [
+    {"name": "Rose Rocket", "regions": ["Canada", "America / Canada"]},
+    {"name": "MixRank", "regions": ["Canada", "Remote", "Fully Remote"]},
+    {"name": "US Startup", "regions": ["America / Canada", "United States of America"]},
+    {"name": "Remote Co", "regions": ["Remote", "Fully Remote"]},
+    {"name": "No Regions"},
+    {"name": "   ", "regions": ["Canada"]},
+    {"regions": ["Canada"]},
+    "not a company",
+]
+
+
+def test_yc_oss_gives_name_only_seeds_for_the_wanted_regions() -> None:
+    assert seeds_from_yc_oss(YC_COMPANIES, ["Canada"]) == YcOssSeeds(
+        seeds=[Seed(group="yc-oss", name="Rose Rocket"), Seed(group="yc-oss", name="MixRank")],
+        # "America / Canada" means North America, so US Startup is left out with Remote Co
+        # and No Regions.
+        other_regions=3,
+        unusable=3,  # a blank name, no name, not a company
+    )
+
+
+def test_any_one_wanted_region_is_enough() -> None:
+    result = seeds_from_yc_oss(YC_COMPANIES, ["Canada", "Remote"])
+
+    assert [seed.name for seed in result.seeds] == ["Rose Rocket", "MixRank", "Remote Co"]
+
+
+def test_a_yc_oss_file_that_is_not_a_list_raises() -> None:
+    with pytest.raises(ValueError, match="expected a list of companies, got dict"):
+        seeds_from_yc_oss({"companies": []}, ["Canada"])
 
 
 # --- Downloading and caching ---

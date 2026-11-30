@@ -8,6 +8,8 @@ See docs/sources.md, "Seed sources for discovery".
 - boards_in_listings() turns a list into the boards its postings link to, once each. Links
   to systems we don't fetch, such as Workday, are counted rather than dropped, so the
   discovery report can show how many there are (PLAN: the Step 10 decision).
+- seeds_from_yc_oss() turns the yc-oss list into name-only seeds for the companies in the
+  wanted regions. yc-oss has no job links, so discovery guesses their boards.
 """
 
 import gzip
@@ -23,7 +25,7 @@ from typing import Any, Literal
 
 import httpx
 
-from techjobradar.config import SeedList
+from techjobradar.config import Seed, SeedList
 from techjobradar.connectors.http_client import get_with_retries
 from techjobradar.discovery.links import parse_board_link
 
@@ -165,6 +167,42 @@ def boards_in_listings(listings: Any) -> ListContents:
 def _company(tally: _Tally) -> str:
     """Return the name most postings give (on a tie, the first seen), or else the token."""
     return tally.names.most_common(1)[0][0] if tally.names else tally.token
+
+
+@dataclass(frozen=True)
+class YcOssSeeds:
+    """The seeds a yc-oss list gives, and how many companies it left out, by reason."""
+
+    seeds: list[Seed]  # name-only, in list order
+    other_regions: int  # companies tagged with none of the wanted regions
+    unusable: int  # entries without a name, or that aren't a company at all
+
+
+def seeds_from_yc_oss(companies: Any, regions: list[str], group: str = "yc-oss") -> YcOssSeeds:
+    """Return a name-only seed for every company tagged with at least one of regions.
+
+    Raises ValueError if companies is not a list, which would mean the format has changed.
+    """
+    if not isinstance(companies, list):
+        raise ValueError(f"expected a list of companies, got {type(companies).__name__}")
+    wanted = set(regions)
+    seeds: list[Seed] = []
+    other_regions = 0
+    unusable = 0
+
+    for company in companies:
+        name = company.get("name") if isinstance(company, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            unusable += 1
+            continue
+        tags = company.get("regions")
+        tags = tags if isinstance(tags, list) else []
+        if not any(isinstance(tag, str) and tag in wanted for tag in tags):
+            other_regions += 1
+            continue
+        seeds.append(Seed(group=group, name=name))  # Seed strips the spaces around the name
+
+    return YcOssSeeds(seeds, other_regions, unusable)
 
 
 def _fall_back(name: str, cached: dict[str, Any] | None, error: str) -> ListDownload:
