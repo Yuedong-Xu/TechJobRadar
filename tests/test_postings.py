@@ -1,0 +1,136 @@
+"""Prove each ATS's raw jobs become the same Posting fields, and that bad jobs are refused."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from techjobradar.connectors import CONNECTORS
+from techjobradar.normalize.postings import InvalidPosting, Posting, read_posting
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE_FILES = {
+    "greenhouse": "greenhouse/jobs.json",
+    "lever": "lever/postings.json",
+    "ashby": "ashby/job_board.json",
+}
+
+
+def fixture_jobs(source: str) -> list[Any]:
+    """Return the jobs in a source's saved API response."""
+    payload = json.loads((FIXTURES / FIXTURE_FILES[source]).read_text(encoding="utf-8"))
+    return CONNECTORS[source].extract_jobs(payload)
+
+
+def test_a_greenhouse_job() -> None:
+    assert read_posting("greenhouse", fixture_jobs("greenhouse")[0]) == Posting(
+        source_job_id="8917177002",  # an integer in the API, text here
+        title="Associate Commercial Counsel",
+        location="San Francisco Bay Area",
+        department="Legal",
+        employment_type=None,  # Greenhouse has no such field
+        workplace_type=None,
+        url="https://job-boards.greenhouse.io/discord/jobs/8917177002",
+        posted_at=datetime(2026, 11, 3, 16, 27, 16, tzinfo=UTC),  # 11:27:16-05:00
+    )
+
+
+def test_a_lever_posting() -> None:
+    assert read_posting("lever", fixture_jobs("lever")[0]) == Posting(
+        source_job_id="0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0",
+        title="American Tech Fellowship",  # Lever calls the title "text"
+        location="North America",
+        department="Business Development",  # no department, so the team
+        employment_type="Scholarship",
+        workplace_type="remote",
+        url="https://jobs.lever.co/palantir/0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0",
+        posted_at=datetime(2025, 6, 17, 0, 16, 14, 985000, tzinfo=UTC),  # from milliseconds
+    )
+
+
+def test_an_ashby_job() -> None:
+    assert read_posting("ashby", fixture_jobs("ashby")[0]) == Posting(
+        source_job_id="12f8f208-0b9c-4569-bb3d-41c8a197029e",
+        title="Senior / Staff Product Engineer",
+        location="North America",
+        department="Product",
+        employment_type="FullTime",
+        workplace_type="remote",  # "Remote" in the API
+        url="https://jobs.ashbyhq.com/linear/12f8f208-0b9c-4569-bb3d-41c8a197029e",
+        posted_at=datetime(2026, 3, 4, 2, 8, 44, 483000, tzinfo=UTC),
+    )
+
+
+@pytest.mark.parametrize("source", FIXTURE_FILES)
+def test_every_saved_job_can_be_read(source: str) -> None:
+    jobs = fixture_jobs(source)
+
+    postings = [read_posting(source, job) for job in jobs]
+
+    assert len({posting.source_job_id for posting in postings}) == len(jobs)
+
+
+def test_text_is_tidied() -> None:
+    job = {"id": 7, "title": "  Data\n   Engineer\x00 ", "location": {"name": " Toronto,  ON "}}
+
+    posting = read_posting("greenhouse", job)
+
+    assert (posting.title, posting.location) == ("Data Engineer", "Toronto, ON")
+
+
+@pytest.mark.parametrize(
+    ("written", "stored"),
+    [("OnSite", "onsite"), ("on-site", "onsite"), ("Remote", "remote"), ("hybrid", "hybrid")],
+)
+def test_workplace_types_are_spelled_one_way(written: str, stored: str) -> None:
+    job = {"id": "a", "text": "Data Engineer", "workplaceType": written}
+
+    assert read_posting("lever", job).workplace_type == stored
+
+
+def test_several_locations_are_joined_once_each() -> None:
+    lever = {
+        "id": "a",
+        "text": "Data Engineer",
+        "categories": {"allLocations": ["Toronto, ON", "Remote - Canada", "Toronto, ON"]},
+    }
+    ashby = {
+        "id": "b",
+        "title": "Data Engineer",
+        "location": "Toronto",
+        "secondaryLocations": [{"location": "Vancouver"}, {"location": None}],
+    }
+
+    assert read_posting("lever", lever).location == "Toronto, ON; Remote - Canada"
+    assert read_posting("ashby", ashby).location == "Toronto; Vancouver"
+
+
+@pytest.mark.parametrize(
+    ("job", "reason"),
+    [
+        ({"title": "Data Engineer"}, "no id"),
+        ({"id": True, "title": "Data Engineer"}, "no id"),  # True is an int in Python
+        ({"id": "  ", "title": "Data Engineer"}, "no id"),
+        ({"id": 7}, "no title"),
+        ({"id": 7, "title": " \n "}, "no title"),
+        (["not", "a", "job"], "not a JSON object but list"),
+    ],
+)
+def test_a_job_without_an_id_or_title_is_refused(job: Any, reason: str) -> None:
+    with pytest.raises(InvalidPosting, match=reason):
+        read_posting("greenhouse", job)
+
+
+@pytest.mark.parametrize(
+    ("source", "job"),
+    [
+        ("greenhouse", {"id": 7, "title": "T", "first_published": "not a date"}),
+        ("greenhouse", {"id": 7, "title": "T", "first_published": "2026-11-03T11:27:16"}),
+        ("lever", {"id": "a", "text": "T", "createdAt": "1750119374985"}),  # text, not a number
+        ("ashby", {"id": "b", "title": "T", "publishedAt": None}),
+    ],
+)
+def test_odd_dates_are_left_empty(source: str, job: dict[str, Any]) -> None:
+    assert read_posting(source, job).posted_at is None

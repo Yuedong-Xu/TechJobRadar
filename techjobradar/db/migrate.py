@@ -35,13 +35,16 @@ def pending_migrations(on_disk: list[Path], applied: set[str]) -> list[Path]:
     return sorted(result, key=lambda p: p.name)
 
 
-def run_migrations(migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:
+def run_migrations(
+    migrations_dir: Path = MIGRATIONS_DIR, database_url: str | None = None
+) -> list[str]:
     """Apply every pending migration and return the filenames applied in this run.
 
+    database_url defaults to DATABASE_URL; the tests pass their own test database.
     Each file runs in its own transaction together with its tracking row,
     so a failing file leaves no partial changes and is not recorded.
     """
-    with psycopg.connect(get_database_url(), autocommit=True) as conn:
+    with psycopg.connect(database_url or get_database_url(), autocommit=True) as conn:
         conn.execute(CREATE_TRACKING_TABLE)
         rows = conn.execute("SELECT filename FROM public.schema_migrations").fetchall()
         applied = {row[0] for row in rows}
