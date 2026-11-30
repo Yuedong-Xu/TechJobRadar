@@ -42,12 +42,14 @@ Outcome = Literal["loaded", "skipped", "fetch_failed", "suspicious_empty"]
 UPSERT_JOB = """
     INSERT INTO core.jobs (
         company_id, source_job_id, title, location, department, employment_type,
-        workplace_type, url, posted_at, status, first_seen_at, last_seen_at
+        workplace_type, url, posted_at, in_canada, in_ontario, remote,
+        status, first_seen_at, last_seen_at
     )
     VALUES (
         %(company_id)s, %(source_job_id)s, %(title)s, %(location)s, %(department)s,
-        %(employment_type)s, %(workplace_type)s, %(url)s, %(posted_at)s, 'open',
-        %(seen_at)s, %(seen_at)s
+        %(employment_type)s, %(workplace_type)s, %(url)s, %(posted_at)s,
+        %(in_canada)s, %(in_ontario)s, %(remote)s,
+        'open', %(seen_at)s, %(seen_at)s
     )
     ON CONFLICT (company_id, source_job_id) DO UPDATE SET
         title = EXCLUDED.title,
@@ -57,6 +59,9 @@ UPSERT_JOB = """
         workplace_type = EXCLUDED.workplace_type,
         url = EXCLUDED.url,
         posted_at = EXCLUDED.posted_at,
+        in_canada = EXCLUDED.in_canada,
+        in_ontario = EXCLUDED.in_ontario,
+        remote = EXCLUDED.remote,
         last_seen_at = EXCLUDED.last_seen_at,
         status = 'open',
         closed_at = NULL,
@@ -253,5 +258,8 @@ def _row(company_id: int, posting: Posting, seen_at: datetime) -> dict[str, Any]
         "workplace_type": posting.workplace_type,
         "url": posting.url,
         "posted_at": posting.posted_at,
+        "in_canada": posting.in_canada,
+        "in_ontario": posting.in_ontario,
+        "remote": posting.remote,
         "seen_at": seen_at,
     }

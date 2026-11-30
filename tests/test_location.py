@@ -11,8 +11,11 @@ from techjobradar.normalize.location import (
     Place,
     is_canadian_country,
     is_in_canada,
+    is_in_ontario,
+    is_remote,
     job_place,
     mentions_canada,
+    mentions_ontario,
 )
 
 
@@ -68,6 +71,20 @@ def test_ashby_reads_every_address_and_ignores_is_remote() -> None:
         texts=("All Benevity-ite Locations", "London"),
         countries=("Canada", "United Kingdom"),
         remote=False,
+    )
+
+
+def test_ashby_reads_the_region_of_every_address() -> None:
+    # The text says only "Canada"; the address says which province.
+    job = {
+        "location": "Canada",
+        "address": {"postalAddress": {"addressCountry": "Canada", "addressRegion": "Ontario"}},
+        "secondaryLocations": [{"location": "Remote", "address": {"postalAddress": {}}}],
+        "workplaceType": "Hybrid",
+    }
+
+    assert job_place("ashby", job) == Place(
+        texts=("Canada", "Remote"), countries=("Canada",), remote=False, regions=("Ontario",)
     )
 
 
@@ -166,3 +183,66 @@ def test_remote_counts_only_when_canada_is_named(place: Place, expected: bool) -
     # it would make US-only boards look Canadian. Alerts can opt into remote jobs anywhere
     # (Step 5); this check means Canada.
     assert is_in_canada(place) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Toronto, ON", True),
+        ("Oshawa, ON", True),  # a province code is enough
+        ("London, ON", True),
+        ("Waterloo / Ottawa / Ontario", True),
+        ("Toronto Headquarters", True),
+        ("Greater Toronto Area", True),
+        ("Vancouver, BC; Toronto, Ontario", True),
+        ("London", False),  # usually England: only "London, ON" counts
+        ("Hamilton", False),  # New Zealand and Bermuda have one too
+        ("Vancouver, BC", False),
+        ("Remote - Canada", False),
+        ("Ontario, California", False),
+        ("Waterloo, Iowa", False),
+        ("Cambridge, ONE campus", False),  # ON inside a word doesn't count
+    ],
+)
+def test_mentions_ontario(text: str, expected: bool) -> None:
+    assert mentions_ontario(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        (Place(texts=("Toronto, ON",), countries=(), remote=None), True),
+        (Place(texts=("Canada",), countries=("Canada",), remote=False, regions=("Ontario",)), True),
+        (Place(texts=("Canada",), countries=("CA",), remote=True, regions=("ON",)), True),
+        (Place(texts=("Canada",), countries=("Canada",), remote=False, regions=("BC",)), False),
+        (Place(texts=("Remote - Canada",), countries=(), remote=True), False),
+        (NOWHERE, False),
+    ],
+    ids=["text", "region_name", "region_code", "other_region", "remote_canada", "nowhere"],
+)
+def test_is_in_ontario(place: Place, expected: bool) -> None:
+    # Any one signal is enough, as for Canada.
+    assert is_in_ontario(place) is expected
+
+
+@pytest.mark.parametrize(
+    ("place", "expected"),
+    [
+        (Place(texts=("North America",), countries=(), remote=True), True),
+        (Place(texts=("Remote - Canada",), countries=(), remote=False), False),
+        (Place(texts=("Remote - Canada",), countries=(), remote=None), True),
+        (Place(texts=("Toronto, ON", "Remote US"), countries=(), remote=None), True),
+        (Place(texts=("Toronto, ON",), countries=(), remote=None), False),
+        (Place(texts=("Remotely located team",), countries=(), remote=None), False),
+    ],
+    ids=[
+        "workplace_type_remote",
+        "workplace_type_wins_over_text",
+        "text_when_no_workplace_type",
+        "any_text",
+        "no_remote_word",
+        "remote_inside_a_word",
+    ],
+)
+def test_is_remote(place: Place, expected: bool) -> None:
+    assert is_remote(place) is expected

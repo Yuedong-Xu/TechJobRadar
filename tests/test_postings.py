@@ -34,6 +34,9 @@ def test_a_greenhouse_job() -> None:
         workplace_type=None,
         url="https://job-boards.greenhouse.io/discord/jobs/8917177002",
         posted_at=datetime(2026, 11, 3, 16, 27, 16, tzinfo=UTC),  # 11:27:16-05:00
+        in_canada=False,
+        in_ontario=False,
+        remote=False,  # no workplace type, and no location text says remote
     )
 
 
@@ -47,6 +50,9 @@ def test_a_lever_posting() -> None:
         workplace_type="remote",
         url="https://jobs.lever.co/palantir/0ccbe620-a3ef-41d1-a5c4-68e56b3c91d0",
         posted_at=datetime(2025, 6, 17, 0, 16, 14, 985000, tzinfo=UTC),  # from milliseconds
+        in_canada=False,  # "North America" with the country US
+        in_ontario=False,
+        remote=True,
     )
 
 
@@ -60,6 +66,9 @@ def test_an_ashby_job() -> None:
         workplace_type="remote",  # "Remote" in the API
         url="https://jobs.ashbyhq.com/linear/12f8f208-0b9c-4569-bb3d-41c8a197029e",
         posted_at=datetime(2026, 3, 4, 2, 8, 44, 483000, tzinfo=UTC),
+        in_canada=False,  # "North America" with the country United States
+        in_ontario=False,
+        remote=True,
     )
 
 
@@ -134,3 +143,29 @@ def test_a_job_without_an_id_or_title_is_refused(job: Any, reason: str) -> None:
 )
 def test_odd_dates_are_left_empty(source: str, job: dict[str, Any]) -> None:
     assert read_posting(source, job).posted_at is None
+
+
+def test_where_a_job_is_comes_from_every_location_field() -> None:
+    # Real case (Affirm, Step 4 data): the location text says "Remote US", and only the
+    # offices show the job is open in Canada too. The stored location keeps only the text.
+    affirm = {
+        "id": 7,
+        "title": "Software Engineer I, Backend",
+        "location": {"name": "Remote US"},
+        "offices": [{"name": "Remote Canada"}, {"name": "Remote US"}],
+    }
+    # Ashby can name the province only in the address.
+    hybrid_in_ontario = {
+        "id": "b",
+        "title": "Data Engineer",
+        "location": "Canada",
+        "address": {"postalAddress": {"addressCountry": "Canada", "addressRegion": "Ontario"}},
+        "workplaceType": "Hybrid",
+    }
+
+    greenhouse = read_posting("greenhouse", affirm)
+    ashby = read_posting("ashby", hybrid_in_ontario)
+
+    assert greenhouse.location == "Remote US"
+    assert (greenhouse.in_canada, greenhouse.in_ontario, greenhouse.remote) == (True, False, True)
+    assert (ashby.in_canada, ashby.in_ontario, ashby.remote) == (True, True, False)
