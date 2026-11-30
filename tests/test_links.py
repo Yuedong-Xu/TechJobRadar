@@ -1,0 +1,58 @@
+"""Prove parse_board_link reads the board from every link pattern we know, and nothing else."""
+
+import pytest
+
+from techjobradar.discovery.links import BoardLink, parse_board_link
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "token"),
+    [
+        ("https://boards.greenhouse.io/discord", "greenhouse", "discord"),
+        ("https://job-boards.greenhouse.io/discord/jobs/8945798002", "greenhouse", "discord"),
+        ("https://boards.greenhouse.io/embed/job_board?for=discord", "greenhouse", "discord"),
+        ("https://jobs.lever.co/palantir", "lever", "palantir"),
+        ("https://jobs.lever.co/palantir/6ed76ce8-4156-4b60", "lever", "palantir"),
+        ("https://jobs.ashbyhq.com/linear?utm_source=github", "ashby", "linear"),
+        ("jobs.ashbyhq.com/linear", "ashby", "linear"),
+        ("HTTPS://JOBS.LEVER.CO/palantir", "lever", "palantir"),
+    ],
+)
+def test_supported_board_links(url: str, source: str, token: str) -> None:
+    assert parse_board_link(url) == BoardLink(source, token, supported=True)
+
+
+@pytest.mark.parametrize(
+    ("url", "source"),
+    [
+        ("https://jobs.eu.lever.co/acme", "lever-eu"),
+        ("https://acme.wd3.myworkdayjobs.com/en-US/Acme_Careers", "workday"),
+        ("https://jobs.smartrecruiters.com/Acme", "smartrecruiters"),
+        ("https://apply.workable.com/acme/", "workable"),
+    ],
+)
+def test_unsupported_systems_are_named(url: str, source: str) -> None:
+    assert parse_board_link(url) == BoardLink(source, token=None, supported=False)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.acme.com/careers",
+        "https://jobs.lever.co/",
+        "https://boards.greenhouse.io/embed/job_board",
+        "https://jobs.ashbyhq.com/acme%2Fjobs",
+        "https://[broken",
+        "not a link",
+    ],
+    ids=[
+        "own_careers_page",
+        "no_board_in_path",
+        "embed_without_board",
+        "characters_not_allowed",
+        "malformed",
+        "not_a_link",
+    ],
+)
+def test_other_links_are_not_boards(url: str) -> None:
+    assert parse_board_link(url) is None

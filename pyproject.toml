@@ -8,12 +8,16 @@ version = "0.0.1"
 description = "Hourly pipeline that tracks job postings from public ATS job-board APIs."
 requires-python = ">=3.13"
 dependencies = [
+    "httpx>=0.29",
     "psycopg[binary]>=3.2",
+    "pydantic>=2.14",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "respx>=0.23",
     "ruff>=0.8",
 ]
 

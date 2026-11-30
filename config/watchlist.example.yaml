@@ -1,0 +1,22 @@
+# Watchlist: the job boards `make fetch` polls on every run.
+#
+# Copy this file to config/watchlist.yaml (gitignored, because it shows where you're
+# applying). Add a company only after reviewing the candidates that `make discover`
+# writes to data/discovery/: copy an entry from there and paste it here.
+#
+# Each entry:
+#   name:    the company name, as you want it shown.
+#   source:  greenhouse, lever or ashby.
+#   token:   the board's name in that source's links, for example "discord" in
+#            https://job-boards.greenhouse.io/discord.
+
+companies:
+  - name: Discord
+    source: greenhouse
+    token: discord
+  - name: Palantir
+    source: lever
+    token: palantir
+  - name: Linear
+    source: ashby
+    token: linear

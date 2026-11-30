@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24 (the Claude Code hooks from §9 are still to do); next is Step 2. Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Next is Step 3. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -17,7 +17,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | Step | Goal | Done when | Phase in this plan |
 |---|---|---|---|
 | 1 ✅ | Set up: repo, Docker PostgreSQL, CI, Claude Code | The code connects to the local database and CI is green | Phase 0 |
-| 2 | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
+| 2 ✅ | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
 | 3 | Grow the pool: one bulk discovery run over my ~100-name Canada list, a GitHub internship list and the yc-oss directory, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 | Remember: load into PostgreSQL, compare with the last run, record opened / changed / closed | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
 | 5 | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
@@ -37,8 +37,8 @@ If the Step 3 discovery report shows many of my target companies on Workday, do 
 
 | Phase | Source | Access | Notes |
 |---|---|---|---|
-| 1 | Greenhouse Job Board API | Public, no key | `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`. Also try `&pay_transparency=true` for pay ranges, and check what it actually returns. |
-| 1 | Lever Postings API | Public, no key | `GET https://api.lever.co/v0/postings/{company}?mode=json` |
+| 1 | Greenhouse Job Board API | Public, no key | `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`. Add `&pay_transparency=true` for pay ranges: it works on the list endpoint too, although the docs mention it only for single jobs (checked 2026-11-29, see `docs/sources.md`). |
+| 1 | Lever Postings API | Public, no key | `GET https://api.lever.co/v0/postings/{company}?mode=json`. Sites on Lever's EU instance (`api.eu.lever.co`) are out of scope, since the target market is Canada. |
 | 1 | Ashby Job Postings API | Public, no key | `GET https://api.ashbyhq.com/posting-api/job-board/{board_name}?includeCompensation=true` |
 | 4 | SmartRecruiters Posting API | Public, no key | List: `GET https://api.smartrecruiters.com/v1/companies/{company}/postings?limit=100&offset={n}`; detail: `GET .../postings/{id}`. The company ID is the path segment of `jobs.smartrecruiters.com/{company}` and is case-sensitive. An unknown company returns `totalFound: 0`, not a 404. There is no pay field; pay, when stated, is in the description text. |
 | 4 | Workable public jobs endpoint | Public, no key | Confirm the exact endpoint when onboarding and document it in `docs/sources.md`. |
@@ -66,10 +66,10 @@ The watchlist should grow to a few hundred companies quickly, without copying li
 - Search results for ATS domains plus "Toronto" (for example `site:jobs.ashbyhq.com Toronto`), saved by hand at first.
 
 **Steps:**
-1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `jobs.smartrecruiters.com/{id}`, `apply.workable.com/{subdomain}`.
+1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `jobs.smartrecruiters.com/{id}`, `apply.workable.com/{subdomain}`. Links to systems we don't fetch yet (Workday's `*.myworkdayjobs.com`, Lever's EU `jobs.eu.lever.co`) are reported as unsupported, not probed.
 2. For seeds that are only a name, generate a few candidate tokens (lowercase, no spaces, hyphenated) and probe each ATS.
 3. Decide whether a board exists using rules that differ per ATS. In Phase 0, record what each ATS returns for a board that doesn't exist. SmartRecruiters returns `totalFound: 0` instead of a 404, so it needs a second signal before a company counts as found.
-4. Write results to `core.company_candidates` with status `candidate`.
+4. Write results to `core.company_candidates` with status `candidate`. (Discovery v1 in Step 2 writes a YAML file to `data/discovery/` instead, with review hints; each found board's line can be pasted into the watchlist.)
 5. Apply the auto-approval rules in `config/discovery.yaml`: approve automatically when the probe confirms the board exists **and** the board has at least one posting in Canada or remote-Canada. Everything else waits for my review (`approved` or `rejected`). Approved candidates become rows in `core.companies`, with `approved_by` set to `rule` or `me`.
 
 **Politeness:** probe slowly (about one request per second per ATS). After the bulk run, probe only new or changed seeds, once a day. Running discovery more often doesn't find more companies; new seeds do.
@@ -117,7 +117,7 @@ The data is small: thousands to tens of thousands of rows. A separate serving st
 
 **3. Store changes, not copies.**
 - PostgreSQL keeps the current state of each posting, its versions, and its events.
-- Raw responses stay in S3 under a lifecycle rule (expire after 30 days) for debugging and reprocessing.
+- Raw responses are stored gzip-compressed (`.json.gz`, 7–19× smaller; the 33-board run is about 5 MB) and stay in S3 under a lifecycle rule (expire after 30 days) for debugging and reprocessing.
 
 **4. Three Lambdas, with S3 as the bridge.**
 A Lambda inside a VPC can't reach the internet or most AWS APIs without a NAT gateway, which is billed by the hour.
@@ -150,7 +150,7 @@ Each posting is alerted at most once, recorded in `ops.alerts_sent`.
 ## 4. Pipeline rules
 
 - **Run status per company.** Every fetch records success, empty or failed.
-- **List first, details on demand.** Every hour, call only the list endpoints. Fetch a posting's detail (full description) only when it is new or its list-level fields changed. For SmartRecruiters this turns one request per posting into about one request per hundred postings.
+- **List first, details on demand.** Every hour, call only the list endpoints. Fetch a posting's detail (full description) only when it is new or its list-level fields changed. For SmartRecruiters this turns one request per posting into about one request per hundred postings. Greenhouse, Lever and Ashby already return descriptions and pay in the list response, so they need one request per board per run.
 - **Closing rule.** A posting is closed only after it is missing from two consecutive *successful* runs of that company. A failed run never closes anything.
 - **Suspicious empty.** If a company had five or more open postings and suddenly returns zero, mark the run `suspicious_empty`, raise an alert, and close nothing.
 - **Reopen.** If a closed posting's source_job_id comes back, write a `reopened` event.
@@ -378,6 +378,8 @@ techjobradar/
 ├── backend/                     # FastAPI (Phase 3)
 ├── frontend/                    # React (Phase 3)
 ├── tests/fixtures/              # saved API responses
+├── scripts/                     # one-off checks, such as api_samples.sh
+├── data/                        # gitignored: raw/, discovery/, logs/, samples/
 ├── docs/
 └── .claude/                     # skills/, agents/, settings.json
 ```
@@ -408,7 +410,7 @@ techjobradar/
 - Learning mode for the diff and closing logic, salary parsing, and skill matching.
 - **Skill:** `.claude/skills/add-source/`
 - **Subagent:** `.claude/agents/data-reviewer.md`, which checks for silent row loss, missing tests, and unsafe closing logic.
-- **Hooks:** ruff and pytest after Python edits; block reading `.env` and the personal config files.
+- **Hooks:** ruff after Python edits (`.claude/hooks/ruff-check.sh`). pytest runs at the end of each small step instead, because it is slow and needs the database. Permission rules block reading and editing `.env`; the personal config files stay readable, by decision.
 
 ---
 
