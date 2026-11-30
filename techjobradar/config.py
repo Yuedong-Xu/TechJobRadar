@@ -7,6 +7,8 @@
 - Discovery's settings, config/discovery.yaml (auto-approval rules, lists to read): all or
   nothing. Any mistake raises ConfigError, so discovery never runs with settings that were
   only partly read.
+- The alert rules, config/alerts.yaml: all or nothing too, so alerts never go out under
+  rules that were only partly read.
 
 A file that can't be read at all raises ConfigError.
 """
@@ -14,16 +16,17 @@ A file that can't be read at all raises ConfigError.
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 SEEDS_FILE = CONFIG_DIR / "seeds.yaml"
 SEED_LINKS_FILE = CONFIG_DIR / "seed_links.txt"  # read by discovery/seed_lists.py
 WATCHLIST_FILE = CONFIG_DIR / "watchlist.yaml"
 DISCOVERY_FILE = CONFIG_DIR / "discovery.yaml"
+ALERTS_FILE = CONFIG_DIR / "alerts.yaml"
 # Written by `make discover` next to the watchlist; `make fetch` reads both.
 AUTO_WATCHLIST_NAME = "watchlist.auto.yaml"
 
@@ -89,6 +92,40 @@ class YcOssList(SeedList):
     """The yc-oss list of hiring YC companies: names only, no job links (docs/sources.md)."""
 
     regions: list[str] = Field(min_length=1)  # keep companies tagged with any of these
+
+
+# A phrase in the alert rules, such as "data engineer". Blank phrases are refused.
+Phrase = Annotated[str, Field(min_length=1)]
+
+
+class AlertPlaces(BaseModel):
+    """Where a posting must be to match: at least one switch that is on must fit it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    canada: bool  # anywhere in Canada, remote for Canada included
+    ontario: bool  # names a place in Ontario
+    remote_canada: bool  # remote and open to people in Canada
+    remote_anywhere: bool  # remote, wherever it is open
+
+
+class AlertRules(BaseModel):
+    """Which new postings `make alert` sends (config/alerts.yaml, PLAN.md §4)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    # No defaults on purpose: config/alerts.yaml is the one place the rules are set.
+    roles: list[Phrase] = Field(min_length=1)  # the title names one of these,
+    levels: list[Phrase]  # and one of these (an empty list accepts every level),
+    exclude: list[Phrase]  # and none of these;
+    places: AlertPlaces  # and one place switched on fits the posting.
+
+    @model_validator(mode="after")
+    def _some_place_is_on(self) -> Self:
+        """Refuse rules that could never match because every place is switched off."""
+        if not any(self.places.model_dump().values()):
+            raise ValueError("places: switch at least one on, or no posting can ever match")
+        return self
 
 
 @dataclass(frozen=True)
@@ -194,28 +231,50 @@ def load_yc_oss(path: Path = DISCOVERY_FILE) -> YcOssList:
         raise ConfigError(f"'yc_oss:' in {path} is invalid: {_describe(error)}") from error
 
 
+def load_alert_rules(path: Path = ALERTS_FILE) -> AlertRules:
+    """Return the alert rules, or raise ConfigError on any mistake in them."""
+    data = _read_yaml(path)
+    try:
+        return AlertRules.model_validate(data)
+    except ValidationError as error:
+        raise ConfigError(f"{path} is invalid: {_describe(error)}") from error
+
+
+def _read_yaml(path: Path, *, example: bool = True) -> Any:
+    """Return what a YAML file holds, or raise ConfigError if it is missing or not valid YAML.
+
+    example says whether the file has a committed .example.yaml to point to; a file that is
+    itself committed, such as discovery.yaml, points to git instead.
+    """
+    if not path.exists():
+        if example:
+            fix = f"Create it from {_reference(path, example)} in the same folder."
+        else:
+            fix = f"It is part of the repo: restore it with `git restore config/{path.name}`."
+        raise ConfigError(f"{path} not found. {fix}")
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        details = textwrap.indent(str(error), "  ")
+        raise ConfigError(f"{path} is not valid YAML:\n{details}") from error
+
+
+def _reference(path: Path, example: bool) -> str:
+    """Name the file whose layout to follow: the .example.yaml, or the committed file itself."""
+    if example:
+        return path.with_name(f"{path.stem}.example.yaml").name
+    return f"the committed {path.name}"
+
+
 def _read_section(
     path: Path, key: str, kind: type[dict] | type[list], *, example: bool = True
 ) -> Any:
     """Return the top-level `key:` section of a YAML file, or raise ConfigError saying why not.
 
-    An empty section counts as no entries. example says whether the file has a committed
-    .example.yaml to point to; a file that is itself committed, such as discovery.yaml,
-    points to git instead.
+    An empty section counts as no entries. example is as for _read_yaml.
     """
-    if example:
-        reference = path.with_name(f"{path.stem}.example.yaml").name
-        fix = f"Create it from {reference} in the same folder."
-    else:
-        reference = f"the committed {path.name}"
-        fix = f"It is part of the repo: restore it with `git restore config/{path.name}`."
-    if not path.exists():
-        raise ConfigError(f"{path} not found. {fix}")
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as error:
-        details = textwrap.indent(str(error), "  ")
-        raise ConfigError(f"{path} is not valid YAML:\n{details}") from error
+    data = _read_yaml(path, example=example)
+    reference = _reference(path, example)
     if not isinstance(data, dict) or key not in data:
         raise ConfigError(f"{path} needs a top-level '{key}:' section, as in {reference}.")
     section = data[key]

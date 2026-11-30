@@ -1,0 +1,44 @@
+# Alert rules: which new postings `make alert` sends to your Telegram (docs/alerts.md).
+#
+# Copy this file to config/alerts.yaml, which is gitignored because it shows what you're
+# looking for, and change it there. See what would be sent with `make alert-preview` before
+# sending anything. Each posting is sent at most once (CLAUDE.md rule 4).
+#
+# A posting is sent when all four hold:
+#   1. its title contains one of `roles`;
+#   2. its title contains one of `levels` (an empty list, [], accepts every level);
+#   3. its title contains none of `exclude`;
+#   4. one of the `places` switched on fits it.
+#
+# Phrases match whole words in any case: "intern" finds "Data Intern" but not "Internal
+# Tools", and "lead" doesn't find "Leadership". A phrase matches only as written, so list
+# every spelling you want: "software engineer" doesn't find "Software Engineering Intern".
+
+roles:
+  - data engineer
+  - data engineering
+  - analytics engineer
+  - analytics engineering
+  - backend
+  - back-end
+  - software engineer
+  - software engineering
+  - software developer
+
+levels: []
+
+exclude:
+  - senior
+  - sr
+  - staff
+  - principal
+  - lead
+  - manager
+  - director
+  - head
+
+places:
+  canada: true            # anywhere in Canada, remote for Canada included
+  ontario: false          # names a place in Ontario: Toronto, Waterloo, Ottawa, "Oshawa, ON"...
+  remote_canada: false    # remote and open to people in Canada
+  remote_anywhere: false  # remote anywhere, such as US remote roles open to contractors
