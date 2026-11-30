@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Next is Step 5; rework Steps 6–9 before starting Step 6. Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Next: rework Steps 6–9 with the new direction, then start Step 6. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -20,7 +20,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 2 ✅ | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
 | 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 ✅ | Remember: load into PostgreSQL, compare with the last run, keep each posting's current state and mark it open or closed (no history) | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
-| 5 | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
+| 5 ✅ | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
 | 6 | Automate on AWS: hourly fetch, daily discovery, alarms, README. This is v0.1, the version I apply with | It runs for three days with my laptop off | Phase 2 |
 | 7 | Market analytics: extract skills, role, seniority and salary; build the daily and weekly metric tables with dbt | Every question in §4.1 can be answered with one query | Phase 3 |
 | 8 | Warehouse and BI: Redshift Serverless for analytics (same dbt project), a Step Functions chain for the daily load, Tableau over ODBC, plus a Python ODBC check | A Tableau dashboard reads live from Redshift through the ODBC driver | Phase 3 |
@@ -261,7 +261,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - One bulk discovery run over every seed source, with the auto-approval rules (Step 3, done).
 - Normalization and the schema (Step 4, done).
 - Loading each posting's current state, the closing rule, and suspicious-empty handling (Step 4, done).
-- Alerts by Telegram from local runs (Step 5).
+- Alerts by Telegram from local runs (Step 5, done).
 - `techjobradar run` CLI (Step 4, done; alerts joined it in Step 5).
 - Fixture-based tests, including closing and reopening scenarios.
 
@@ -464,7 +464,7 @@ techjobradar/
 - [ ] Three sources load hourly on AWS without supervision
 - [x] Re-running a load is idempotent (test + demo)
 - [x] Closing, reopening and suspicious-empty rules are tested
-- [ ] New matching postings reach my phone, once each
+- [x] New matching postings reach my phone, once each (from local runs; on AWS in Step 6)
 - [ ] Every run is logged, with DQ and reconciliation results
 - [ ] Failures raise alarms, and the runbook covers them
 - [ ] README, sources doc and data dictionary are written
