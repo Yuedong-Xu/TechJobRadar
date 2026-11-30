@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Next is Step 4. Update this file whenever a decision changes.
+**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Next is Step 5; rework Steps 6–9 before starting Step 6. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -19,7 +19,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 1 ✅ | Set up: repo, Docker PostgreSQL, CI, Claude Code | The code connects to the local database and CI is green | Phase 0 |
 | 2 ✅ | Fetch: discovery v1 finds the ATS boards for my ~20 seed companies; pull their postings from Greenhouse, Lever and Ashby; save the raw responses | One manual run shows real postings from every company with a supported board | Phases 0–1 |
 | 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
-| 4 | Remember: load into PostgreSQL, compare with the last run, record opened / changed / closed | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
+| 4 ✅ | Remember: load into PostgreSQL, compare with the last run, keep each posting's current state and mark it open or closed (no history) | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
 | 5 | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
 | 6 | Automate on AWS: hourly fetch, daily discovery, alarms, README. This is v0.1, the version I apply with | It runs for three days with my laptop off | Phase 2 |
 | 7 | Market analytics: extract skills, role, seniority and salary; build the daily and weekly metric tables with dbt | Every question in §4.1 can be answered with one query | Phase 3 |
@@ -28,6 +28,13 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 10 | More sources: SmartRecruiters, Workable, and Workday for the banks if confirmed | Each new source is added without changing core code | Phase 4 |
 
 **Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, do Step 10 right after Step 6. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Step 10's Workday part comes right after Step 6.
+
+**Direction (decided 2026-11-30).**
+- The goal is a dashboard of the postings open right now, plus alerts.
+- The database keeps only each posting's current state, with no history.
+- Market analysis is secondary and stays very simple: counts computed from the current postings.
+- TechJobRadar runs on demand (`make run` when I want it), not as a continuously operated service, because the budget is small.
+- Steps 6–9 still assume hourly runs on AWS, Redshift and Tableau. Rework them with this direction before starting Step 6.
 
 **Every step follows the same loop:** new Claude Code conversation → plan mode → I approve → build and test → commit → summary for me.
 
@@ -71,7 +78,7 @@ When several sources name the same board, or the same company for name-only seed
 1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `jobs.smartrecruiters.com/{id}`, `apply.workable.com/{subdomain}`. Links to systems we don't fetch yet (Workday's `*.myworkdayjobs.com`, Lever's EU `jobs.eu.lever.co`) are reported as unsupported, not probed.
 2. For seeds that are only a name, generate a few candidate tokens (lowercase, no spaces, hyphenated) and probe each ATS.
 3. Decide whether a board exists using rules that differ per ATS. In Phase 0, record what each ATS returns for a board that doesn't exist. SmartRecruiters returns `totalFound: 0` instead of a 404, so it needs a second signal before a company counts as found.
-4. Write the results to a candidates file in `data/discovery/`, one pasteable line per board with review hints. (Moving candidates into `core.company_candidates` waits for the Step 4 schema; until then the files are the record.)
+4. Write the results to a candidates file in `data/discovery/`, one pasteable line per board with review hints. (The files are the record. A `core.company_candidates` table is added only if a later step needs one.)
 5. Apply the auto-approval rules in `config/discovery.yaml`. A board is approved automatically when it has at least `min_canada_postings` (1) postings in Canada or remote for Canada **and** its token was read from a link, not guessed from a name (`allow_guessed_tokens: false`), because a guessed token can belong to another company with the same name. Approved boards are written to `config/watchlist.auto.yaml` (gitignored, rewritten on every run), which `make fetch` reads together with `config/watchlist.yaml`. The candidates file sorts every board into `auto_approved`, `needs_review`, `no_canada_jobs` or `already_watched`; I approve a board under review by copying its line into `config/watchlist.yaml`. Nothing is rejected automatically.
 
 **Politeness:** probe slowly: at most one request per second per ATS. Probes take turns between the three ATSs, so the bulk run over about 2,000 seeds took 29 minutes. Each probe is saved as soon as it ends (`data/discovery/probed.jsonl`), so a stopped run resumes where it stopped, and later runs probe only seeds that are new, failed last time, or were last probed more than 30 days ago. Running discovery more often doesn't find more companies; new seeds do.
@@ -90,7 +97,7 @@ Lambda "fetch" (no VPC) ---> each tracked board's public API
         |  raw JSON, one object per company per run
         v
 S3 raw/ ------(S3 event)------> Lambda "load" (in VPC; S3 via gateway endpoint)
-                                parse -> standardize -> diff -> upsert -> events
+                                parse -> standardize -> upsert -> close missing
                                         |
                                         v
                                 RDS PostgreSQL
@@ -119,9 +126,11 @@ The data is small: thousands to tens of thousands of rows. A separate serving st
 - First fix for a slow dashboard: materialized views and indexes.
 - Revisit a split only if the dashboard is still slow after that, or history grows to millions of rows.
 
-**3. Store changes, not copies.**
-- PostgreSQL keeps the current state of each posting, its versions, and its events.
-- Raw responses are stored gzip-compressed (`.json.gz`, 7–19× smaller; the 33-board run is about 5 MB) and stay in S3 under a lifecycle rule (expire after 30 days) for debugging and reprocessing.
+**3. Store the current state only (decided 2026-11-30).**
+- PostgreSQL keeps one row per posting with its latest fields, and marks a posting that disappears as closed. There are no versions or change events.
+- Raw responses are stored gzip-compressed (`.json.gz`, 7–19× smaller; a 411-board run is about 51 MB) for debugging and reloading.
+- The raw files are the only history: kept locally, and in S3 with a 30-day expiry if Step 6 uses AWS.
+- Storing only the current state is small: 39,965 postings take 23 MB.
 
 **4. Three Lambdas, with S3 as the bridge.**
 A Lambda inside a VPC can't reach the internet or most AWS APIs without a NAT gateway, which is billed by the hour.
@@ -136,31 +145,34 @@ Each posting is alerted at most once, recorded in `ops.alerts_sent`.
 
 ## 3. Data model
 
+Built in Step 4 (`sql/migrations/0002_create_core_tables.sql`, where every column is described):
+
 | Table | Purpose |
 |---|---|
-| `core.companies` | company_id, name, source, board_token, careers_url, is_yc, tracked_since, active |
-| `core.company_candidates` | Output of the discovery job: name, ats, token, discovered_via, probe_result, status (candidate / approved / rejected), approved_by (rule / me), first_seen_at, reviewed_at |
-| `core.jobs` | One row per posting: source, source_job_id, company_id, title, department, location_raw, city, province, country, remote_type, employment_type (intern / co-op / full-time / contract), seniority, url, status (open / closed), first_seen_at, last_seen_at, closed_at, current_fingerprint |
-| `core.job_versions` | One row per distinct version of a posting (SCD type 2): fingerprint, valid_from, valid_to, title, location, salary_min, salary_max, salary_period, currency, description_hash |
-| `core.job_events` | opened / changed / closed / reopened, with event_at and run_id |
-| `core.skills`, `core.job_skills` | Skill dictionary and posting-to-skill links |
-| `ops.ingestion_runs` | One row per company per run: status (success / empty / failed / suspicious_empty), HTTP status, jobs returned / new / changed / closed, error |
-| `ops.alerts_sent` | job_id, channel, sent_at |
-| `ops.dq_results` | Data-quality rule results per run |
-| `mart.*` | Daily views: new and closed jobs per day, skills share, salary bands, time-to-close, per-company activity, source health |
+| `core.companies` | One row per job board: company_id, source, board_token, name, last_run_id (the newest run loaded; that run and older ones are skipped), empty_since (when a suspicious empty began) |
+| `core.jobs` | One row per posting, holding its latest fields: company_id, source_job_id, title, location, department, employment_type and workplace_type (as the ATS writes them), url, posted_at, status (open / closed), first_seen_at, last_seen_at, closed_at, missed_runs |
+
+Added only when a step needs them:
+- `ops.alerts_sent` (job_id, channel, sent_at) in Step 5.
+- Columns that alerts need, such as a parsed location or an employment-type category, in Step 5. Every run overwrites the open postings, so a new column fills itself on the next run.
+- `ops.ingestion_runs`, `ops.dq_results`, `core.company_candidates`, a skills dictionary and mart views, if the reworked later steps still need them. For now the raw files and JSON logs record every fetch and load.
 
 ---
 
 ## 4. Pipeline rules
 
-- **Run status per company.** Every fetch records success, empty or failed.
+- **Run status per company.** Every fetch records success, empty or failed, in the raw file and the JSON log.
 - **List first, details on demand.** Every hour, call only the list endpoints. Fetch a posting's detail (full description) only when it is new or its list-level fields changed. For SmartRecruiters this turns one request per posting into about one request per hundred postings. Greenhouse, Lever and Ashby already return descriptions and pay in the list response, so they need one request per board per run.
-- **Closing rule.** A posting is closed only after it is missing from two consecutive *successful* runs of that company. A failed run never closes anything.
-- **Suspicious empty.** If a company had five or more open postings and suddenly returns zero, mark the run `suspicious_empty`, raise an alert, and close nothing.
-- **Reopen.** If a closed posting's source_job_id comes back, write a `reopened` event.
-- **Change detection.** The fingerprint is a SHA-256 of the normalized title, location, employment type, salary fields and description text (with whitespace normalized). A changed fingerprint means a new version and a `changed` event. Fields that change on every fetch without a content change are excluded.
+- **Closing rule.** A posting is closed only after it is missing from two consecutive *successful* runs of that company. A failed or not_found run never closes anything, and doesn't count. `core.jobs.missed_runs` counts the misses; seeing the posting again resets it.
+- **Suspicious empty.** If a company had five or more open postings and suddenly returns zero:
+  - the load logs a warning, reports "Needs a look", exits with 1, and closes nothing;
+  - if the board is still empty 24 hours after the first empty response, the empty is believed, and its postings start counting misses (decided 2026-11-30). With on-demand runs, 24 hours usually pass between two runs.
+- **Reopen.** If a closed posting's source_job_id comes back, the posting is open again.
+- **Changes.** A posting's fields are overwritten on every run. What changed is not recorded (decided 2026-11-30).
+- **Idempotent loads.** Each raw file is loaded in one transaction. A file whose run, or a later one, is already loaded for its board is skipped, so loading a file twice changes nothing. Every stored time comes from the file's fetch time, never the clock.
 - **Normalization.**
-  - Location: parse into city, province, country and remote_type (onsite / hybrid / remote-Canada / remote-other).
+  - Step 4 stores each field as the ATS writes it, only tidied: whitespace, and one spelling for workplace types. A job without an id or title is left out and logged with the reason.
+  - Location: parse into city, province, country and remote_type (onsite / hybrid / remote-Canada / remote-other). Step 5, for alerts.
   - Employment type and seniority: derive from structured fields first, then from the title.
 - **Salary.**
   - Use structured compensation fields where they exist (for example, Ashby); otherwise parse the description text.
@@ -175,7 +187,7 @@ Each posting is alerted at most once, recorded in `ops.alerts_sent`.
   - Locations: Toronto, GTA, Ontario, remote-Canada.
   - Exclude: senior, staff, principal, manager.
 - **Resilience.** Timeouts on every request; exponential backoff with jitter; a per-source concurrency limit. A failing source is marked failed for the run and never blocks the others.
-- **Reconciliation.** After each load, the number of open postings stored for a company must equal the number the API returned in that run.
+- **Reconciliation.** After each load, the open postings stored as seen in a run must equal the valid postings the API returned. Postings missed once stay open, so they are not counted. Checked by hand on 2026-11-30: all 411 boards matched. Not automated yet.
 - **Data-quality rules.**
   - Required fields are present.
   - URLs are valid.
@@ -186,6 +198,8 @@ Each posting is alerted at most once, recorded in `ops.alerts_sent`.
   - Daily volume is checked against the trailing 7-day median (warning only).
 
 ### 4.1 Market analytics
+
+**Being simplified (decided 2026-11-30):** analysis is secondary and must stay simple. When Steps 7–8 are reworked, this list shrinks to simple counts from the current postings: by company, location and workplace type, and new this week from `first_seen_at`.
 
 The marts must answer these questions:
 
@@ -232,13 +246,13 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 **Build:**
 - Three connectors behind one base interface.
 - One bulk discovery run over every seed source, with the auto-approval rules (Step 3, done).
-- Normalization and the schema.
-- Diffing, events, the closing rule, and suspicious-empty handling.
+- Normalization and the schema (Step 4, done).
+- Loading each posting's current state, the closing rule, and suspicious-empty handling (Step 4, done).
 - Alerts by email or Telegram from local runs.
-- `techjobradar run` CLI.
+- `techjobradar run` CLI (Step 4, done; alerts join it in Step 5).
 - Fixture-based tests, including closing and reopening scenarios.
 
-**Learn:** REST and JSON, schema design, state diffing, SCD type 2, idempotency, pytest.
+**Learn:** REST and JSON, schema design, state diffing, SCD type 1 (current state only), idempotency, transactions, pytest.
 
 **Done when:**
 - Running twice in a row changes nothing.
@@ -370,7 +384,7 @@ techjobradar/
 │   ├── connectors/              # greenhouse.py, lever.py, ashby.py, smartrecruiters.py, workable.py, base.py
 │   ├── discovery/               # seed sources, merging, token probing, approval, candidates
 │   ├── normalize/               # location (the Canada check), employment type, salary, skills
-│   ├── load/                    # diff, versions, events, closing rule
+│   ├── load/                    # load raw files into current state; closing rule
 │   ├── quality/                 # DQ rules + reconciliation
 │   ├── alerts/
 │   ├── ops/                     # runs, logging
@@ -434,8 +448,8 @@ techjobradar/
 ## 11. v0.1 checklist
 
 - [ ] Three sources load hourly on AWS without supervision
-- [ ] Re-running a load is idempotent (test + demo)
-- [ ] Closing, reopening and suspicious-empty rules are tested
+- [x] Re-running a load is idempotent (test + demo)
+- [x] Closing, reopening and suspicious-empty rules are tested
 - [ ] New matching postings reach my phone, once each
 - [ ] Every run is logged, with DQ and reconciliation results
 - [ ] Failures raise alarms, and the runbook covers them
@@ -448,7 +462,7 @@ techjobradar/
 
 1. Architecture diagram.
 2. An alert arriving for a real new posting.
-3. One posting's full lifecycle: opened → changed (salary added) → closed.
+3. One posting's lifecycle: opened → missing once → closed, and reopened when it comes back.
 4. A suspicious-empty run: alarm fired, nothing closed, and the runbook entry for it.
 5. The Tableau market dashboard reading live from Redshift, and one wireframe next to its finished page.
 6. One real bug from `DEVLOG.md`.

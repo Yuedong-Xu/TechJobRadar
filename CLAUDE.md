@@ -41,10 +41,11 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make setup` — install dependencies into the active conda env, create `.env`, start Docker services
 - `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
-- `make run` — one full fetch → load → alert cycle locally (not created yet)
+- `make run` — one full local cycle: `make fetch`, then `make load` (alerts join it in Step 5)
 - `make discover` — find job boards from every seed source (`config/seeds.yaml`, `config/seed_links.txt`, the SimplifyJobs lists and yc-oss in `config/discovery.yaml`), probe only seeds not probed in the last 30 days (`data/discovery/probed.jsonl`), write the boards that pass the auto-approval rules to `config/watchlist.auto.yaml`, and write the candidates to `data/discovery/` for review
 - `make fetch` — fetch every board in `config/watchlist.yaml` and `config/watchlist.auto.yaml` once and save the raw responses to `data/raw/` (JSON logs go to `data/logs/`)
-- `make test`
+- `make load` — load every raw file in `data/raw/` not loaded yet into PostgreSQL (`core.companies`, `core.jobs`), oldest run first; exits with 1 on a suspicious empty board or a file that couldn't be loaded
+- `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 
 ## Hard rules
