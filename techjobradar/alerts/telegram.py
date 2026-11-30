@@ -42,8 +42,11 @@ TOKEN_VARIABLE = "TJR_TELEGRAM_BOT_TOKEN"
 CHAT_VARIABLE = "TJR_TELEGRAM_CHAT_ID"
 
 
-class TelegramError(Exception):
-    """Telegram refused a request, or couldn't be reached. The message never holds the token."""
+class TelegramError(RuntimeError):
+    """Telegram refused a request, or couldn't be reached. The message never holds the token.
+
+    A RuntimeError, so the command line shows its message instead of a traceback.
+    """
 
 
 @dataclass(frozen=True)
