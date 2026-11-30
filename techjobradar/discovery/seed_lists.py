@@ -1,4 +1,6 @@
-"""Read job-board links from SimplifyJobs lists (docs/sources.md, "Seed sources for discovery").
+"""Download the lists that seed discovery, and read job-board links from SimplifyJobs lists.
+
+See docs/sources.md, "Seed sources for discovery".
 
 - download_list() keeps the latest copy of a list in data/discovery/lists/, and downloads
   it again only if it changed (ETag and If-None-Match). If a download fails, the cached
@@ -21,7 +23,7 @@ from typing import Any, Literal
 
 import httpx
 
-from techjobradar.config import SimplifyList
+from techjobradar.config import SeedList
 from techjobradar.connectors.http_client import get_with_retries
 from techjobradar.discovery.links import parse_board_link
 
@@ -48,18 +50,19 @@ class ListDownload:
 
 def download_list(
     client: httpx.Client,
-    simplify_list: SimplifyList,
+    seed_list: SeedList,
     lists_dir: Path = LISTS_DIR,
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> ListDownload:
     """Return the latest copy of a list, downloading it only if it changed since last time.
 
-    The cached copy is saved as <lists_dir>/<name>.json.gz: an envelope with the URL, ETag
-    and download time, plus the list exactly as it came, under "payload".
+    Works for any SeedList from config/discovery.yaml (SimplifyJobs, yc-oss). The cached copy
+    is saved as <lists_dir>/<name>.json.gz: an envelope with the URL, ETag and download time,
+    plus the list exactly as it came, under "payload".
     """
-    name = simplify_list.name
-    url = str(simplify_list.url)
+    name = seed_list.name
+    url = str(seed_list.url)
     path = lists_dir / f"{name}.json.gz"
     cached = _read_cache(path)
     etag = cached.get("etag") if cached else None

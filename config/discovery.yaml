@@ -1,5 +1,5 @@
 # Discovery's settings (PLAN §1.1, CLAUDE.md hard rule 9): which boards to approve
-# automatically, and which lists of job links to read.
+# automatically, and which lists of companies and job links to read.
 #
 # This file holds no personal data, so it is committed. Change the settings here, not in code.
 
@@ -28,3 +28,15 @@ simplify_lists:
     url: https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json
   - name: simplify-intern
     url: https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json
+
+# The yc-oss copy of the YC company directory (docs/sources.md). It has company names but no
+# job links, so discovery guesses each company's board from its name, and the boards it finds
+# wait for review (allow_guessed_tokens above).
+#   name:    a short name in lower case, as for simplify_lists.
+#   url:     the list of YC companies that are hiring.
+#   regions: keep companies tagged with any of these yc-oss regions. Note that
+#            "America / Canada" means North America, not Canada.
+yc_oss:
+  name: yc-oss-hiring
+  url: https://yc-oss.github.io/api/companies/hiring.json
+  regions: [Canada]

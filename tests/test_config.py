@@ -21,6 +21,7 @@ from techjobradar.config import (
     load_seeds,
     load_simplify_lists,
     load_watchlist,
+    load_yc_oss,
 )
 
 
@@ -147,6 +148,7 @@ def test_committed_discovery_settings_are_valid() -> None:
     # Each loader raises ConfigError if anything in its section is wrong.
     load_discovery_rules(DISCOVERY_FILE)
     load_simplify_lists(DISCOVERY_FILE)
+    load_yc_oss(DISCOVERY_FILE)
 
 
 def test_discovery_rules_come_from_the_file(tmp_path: Path) -> None:
@@ -268,3 +270,44 @@ def test_simplify_lists_come_from_the_file(tmp_path: Path) -> None:
 def test_any_mistake_in_simplify_lists_raises(tmp_path: Path, text: str, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
         load_simplify_lists(write_yaml(tmp_path, text))
+
+
+def test_yc_oss_settings_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        """
+        yc_oss:
+          name: yc-test
+          url: https://example.org/hiring.json
+          regions: [Canada, Remote]
+        """,
+    )
+
+    yc_oss = load_yc_oss(path)
+
+    assert (yc_oss.name, str(yc_oss.url), yc_oss.regions) == (
+        "yc-test",
+        "https://example.org/hiring.json",
+        ["Canada", "Remote"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "yc_oss: {name: yc, url: 'https://example.org/h.json', regions: []}",
+            "regions: List should have at least 1 item",
+        ),
+        ("yc_oss: {name: yc, url: 'https://example.org/h.json'}", "regions: Field required"),
+        (
+            "yc_oss: {name: ../yc, url: 'https://example.org/h.json', regions: [Canada]}",
+            "name: String should match pattern",
+        ),
+        ("auto_approve: {}", "needs a top-level 'yc_oss:' section"),
+    ],
+    ids=["no_regions", "regions_missing", "name_with_a_path", "no_section"],
+)
+def test_any_mistake_in_yc_oss_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_yc_oss(write_yaml(tmp_path, text))

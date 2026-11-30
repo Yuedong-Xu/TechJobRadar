@@ -67,8 +67,8 @@ class AutoApproveRules(BaseModel):
     allow_guessed_tokens: bool
 
 
-class SimplifyList(BaseModel):
-    """A SimplifyJobs listings.json that discovery reads board links from (docs/sources.md)."""
+class SeedList(BaseModel):
+    """A list discovery downloads: where to get it, and a name for the cached copy."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -76,6 +76,16 @@ class SimplifyList(BaseModel):
     # may hold only characters that can't point outside that folder (no "/" or "..").
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     url: HttpUrl
+
+
+class SimplifyList(SeedList):
+    """A SimplifyJobs listings.json, whose postings link to job boards (docs/sources.md)."""
+
+
+class YcOssList(SeedList):
+    """The yc-oss list of hiring YC companies: names only, no job links (docs/sources.md)."""
+
+    regions: list[str] = Field(min_length=1)  # keep companies tagged with any of these
 
 
 @dataclass(frozen=True)
@@ -170,6 +180,15 @@ def load_simplify_lists(path: Path = DISCOVERY_FILE) -> list[SimplifyList]:
             raise ConfigError(f"'simplify_lists:' in {path} has two lists named {name!r}")
         lists.append(simplify_list)
     return lists
+
+
+def load_yc_oss(path: Path = DISCOVERY_FILE) -> YcOssList:
+    """Return where to get the yc-oss list and what to keep, or raise ConfigError on a mistake."""
+    section = _read_section(path, "yc_oss", dict, example=False)
+    try:
+        return YcOssList.model_validate(section)
+    except ValidationError as error:
+        raise ConfigError(f"'yc_oss:' in {path} is invalid: {_describe(error)}") from error
 
 
 def _read_section(
