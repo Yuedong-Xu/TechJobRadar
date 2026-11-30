@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch test lint
+.PHONY: setup db-up db-down db-migrate discover fetch load run test lint
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -36,6 +36,14 @@ discover:
 # Fetch every board in config/watchlist.yaml once; raw responses go to data/raw/, logs to data/logs/.
 fetch:
 	$(PYTHON) -m techjobradar.cli fetch
+
+# Load every raw file in data/raw/ not loaded yet into PostgreSQL, oldest run first.
+load:
+	$(PYTHON) -m techjobradar.cli load
+
+# One full local cycle: fetch every watched board, then load the results.
+run:
+	$(PYTHON) -m techjobradar.cli run
 
 test:
 	$(PYTHON) -m pytest

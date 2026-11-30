@@ -1,0 +1,151 @@
+"""Turn one raw job from any supported ATS into the same small set of fields: a Posting.
+
+Each ATS names its fields differently (docs/sources.md): the title is "title" on Greenhouse
+and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUrl", and so on.
+This module is the one place that knows those names, so the loader can treat every source the
+same way. Values are only tidied (whitespace, one spelling for workplace types), never guessed.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from techjobradar.normalize.fields import clean_text, dicts, get_path, strings
+
+
+@dataclass(frozen=True)
+class Posting:
+    """One posting's fields, the same for every ATS: what a row of core.jobs holds."""
+
+    source_job_id: str
+    title: str
+    location: str | None  # every location the posting names, joined with "; "
+    department: str | None
+    employment_type: str | None  # as the ATS writes it, such as "FullTime" or "Intern"
+    workplace_type: str | None  # "remote", "hybrid" or "onsite" when the ATS says
+    url: str | None
+    posted_at: datetime | None  # the ATS's own date, always with a time zone
+
+
+class InvalidPosting(ValueError):
+    """A raw job that can't become a Posting. The message says why, for the log."""
+
+
+def read_posting(source: str, job: Any) -> Posting:
+    """Return a raw job's fields as a Posting, or raise InvalidPosting saying what's missing.
+
+    A posting needs an id (to recognise it in the next run) and a title (to show it).
+    Every other field may be missing; it is then None.
+    """
+    if not isinstance(job, dict):
+        raise InvalidPosting(f"not a JSON object but {type(job).__name__}")
+    source_job_id = _job_id(job.get("id"))
+    if source_job_id is None:
+        raise InvalidPosting("no id")
+    fields = _READERS[source](job)
+    title = clean_text(fields["title"])
+    if title is None:
+        raise InvalidPosting("no title")
+    return Posting(
+        source_job_id=source_job_id,
+        title=title,
+        location=clean_text(fields["location"]),
+        department=clean_text(fields["department"]),
+        employment_type=clean_text(fields["employment_type"]),
+        workplace_type=_workplace(fields["workplace_type"]),
+        url=clean_text(fields["url"]),
+        posted_at=fields["posted_at"],
+    )
+
+
+def _greenhouse(job: dict[str, Any]) -> dict[str, Any]:
+    """Greenhouse has no employment or workplace type, and dates in ISO 8601 with an offset."""
+    departments = [department.get("name") for department in dicts(job.get("departments"))]
+    return {
+        "title": job.get("title"),
+        "location": get_path(job, "location", "name"),
+        "department": _join(departments),
+        "employment_type": None,
+        "workplace_type": None,
+        "url": job.get("absolute_url"),
+        "posted_at": _iso_time(job.get("first_published")),
+    }
+
+
+def _lever(job: dict[str, Any]) -> dict[str, Any]:
+    """Lever puts most fields under "categories" and dates in Unix milliseconds."""
+    locations = get_path(job, "categories", "allLocations")
+    location = _join(locations if isinstance(locations, list) else [])
+    return {
+        "title": job.get("text"),
+        "location": location or get_path(job, "categories", "location"),
+        # department is often missing (11 of 190 Step 2 postings); team is always there.
+        "department": get_path(job, "categories", "department")
+        or get_path(job, "categories", "team"),
+        "employment_type": get_path(job, "categories", "commitment"),
+        "workplace_type": job.get("workplaceType"),
+        "url": job.get("hostedUrl"),
+        "posted_at": _millis_time(job.get("createdAt")),
+    }
+
+
+def _ashby(job: dict[str, Any]) -> dict[str, Any]:
+    """Ashby lists extra places in secondaryLocations; publishedAt is when it was last published."""
+    places = [job, *dicts(job.get("secondaryLocations"))]
+    return {
+        "title": job.get("title"),
+        "location": _join([place.get("location") for place in places]),
+        "department": job.get("department"),
+        "employment_type": job.get("employmentType"),
+        "workplace_type": job.get("workplaceType"),
+        "url": job.get("jobUrl"),
+        "posted_at": _iso_time(job.get("publishedAt")),
+    }
+
+
+_READERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "greenhouse": _greenhouse,
+    "lever": _lever,
+    "ashby": _ashby,
+}
+
+
+def _job_id(value: Any) -> str | None:
+    """Return the job's id as text: Greenhouse ids are integers, Lever and Ashby use UUIDs."""
+    if isinstance(value, int) and not isinstance(value, bool):  # True is an int in Python
+        return str(value)
+    return clean_text(value)
+
+
+def _join(values: list[Any]) -> str | None:
+    """Join the distinct non-empty texts with "; ", in order; None if there are none."""
+    distinct = dict.fromkeys(strings(values))  # a dict keeps the first of each, in order
+    return "; ".join(distinct) or None
+
+
+def _workplace(value: Any) -> str | None:
+    """Spell workplace types one way: Ashby's "OnSite" and Lever's "on-site" become "onsite"."""
+    text = clean_text(value)
+    return text.casefold().replace("-", "") if text else None
+
+
+def _iso_time(value: Any) -> datetime | None:
+    """Read an ISO 8601 time; None if it's missing, unreadable, or has no time zone."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None  # never guess a time zone
+
+
+def _millis_time(value: Any) -> datetime | None:
+    """Read a Unix time in milliseconds, as Lever writes it; None if it isn't one."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return None
+    try:
+        return datetime.fromtimestamp(value / 1000, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None

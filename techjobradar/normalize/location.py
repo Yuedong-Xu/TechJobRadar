@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from techjobradar.normalize.fields import dicts, get_path, strings
+
 
 @dataclass(frozen=True)
 class Place:
@@ -38,21 +40,23 @@ def job_place(source: str, job: Any) -> Place:
     if source == "greenhouse":
         # offices[] can name places that location.name leaves out: 93 of 2,575 jobs in the
         # Step 2 data had a Canadian office that location.name didn't show.
-        texts = [_get(job, "location", "name")]
-        for office in _dicts(job.get("offices")):
+        texts = [get_path(job, "location", "name")]
+        for office in dicts(job.get("offices")):
             texts += [office.get("name"), office.get("location")]
-        return Place(_strings(texts), countries=(), remote=None)
+        return Place(strings(texts), countries=(), remote=None)
     if source == "lever":
         # country describes only the main location; allLocations lists them all.
-        all_locations = _get(job, "categories", "allLocations")
+        all_locations = get_path(job, "categories", "allLocations")
         texts = all_locations if isinstance(all_locations, list) else []
-        texts = texts or [_get(job, "categories", "location")]
-        return Place(_strings(texts), _strings([job.get("country")]), _remote(job))
+        texts = texts or [get_path(job, "categories", "location")]
+        return Place(strings(texts), strings([job.get("country")]), _remote(job))
     if source == "ashby":
-        places = [job, *_dicts(job.get("secondaryLocations"))]
+        places = [job, *dicts(job.get("secondaryLocations"))]
         texts = [place.get("location") for place in places]
-        countries = [_get(place, "address", "postalAddress", "addressCountry") for place in places]
-        return Place(_strings(texts), _strings(countries), _remote(job))
+        countries = [
+            get_path(place, "address", "postalAddress", "addressCountry") for place in places
+        ]
+        return Place(strings(texts), strings(countries), _remote(job))
     return NOWHERE
 
 
@@ -115,22 +119,3 @@ def _remote(job: dict[str, Any]) -> bool | None:
     """Return whether workplaceType says the job is remote; None if it's missing or unknown."""
     workplace = job.get("workplaceType")
     return _REMOTE.get(workplace.casefold()) if isinstance(workplace, str) else None
-
-
-def _get(value: Any, *keys: str) -> Any:
-    """Follow keys into nested dicts; return None as soon as one is missing."""
-    for key in keys:
-        if not isinstance(value, dict):
-            return None
-        value = value.get(key)
-    return value
-
-
-def _dicts(value: Any) -> list[dict[str, Any]]:
-    """Return the dicts in a list; anything else, such as None, gives an empty list."""
-    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
-
-
-def _strings(values: list[Any]) -> tuple[str, ...]:
-    """Return the non-empty strings among values, stripped, in order."""
-    return tuple(value.strip() for value in values if isinstance(value, str) and value.strip())

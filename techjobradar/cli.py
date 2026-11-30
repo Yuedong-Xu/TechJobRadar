@@ -1,7 +1,7 @@
 """Command-line entry point. Run its commands through make, so .env is loaded.
 
-`make discover` runs `python -m techjobradar.cli discover`, and `make fetch` runs
-`python -m techjobradar.cli fetch`.
+`make discover`, `make fetch`, `make load` and `make run` run
+`python -m techjobradar.cli <command>` with the command of the same name.
 """
 
 import argparse
@@ -13,9 +13,11 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from itertools import groupby
 from pathlib import Path
 
 import httpx
+import psycopg
 
 from techjobradar.config import (
     AUTO_WATCHLIST_NAME,
@@ -31,7 +33,8 @@ from techjobradar.config import (
 from techjobradar.connectors import CONNECTORS
 from techjobradar.connectors.base import FetchResult
 from techjobradar.connectors.http_client import make_client
-from techjobradar.connectors.landing import RAW_DIR, land
+from techjobradar.connectors.landing import RAW_DIR, land, read_landed
+from techjobradar.db.connection import connect
 from techjobradar.discovery.approval import judge
 from techjobradar.discovery.probe import SeedReport, Throttle, probe_seed
 from techjobradar.discovery.progress import (
@@ -48,6 +51,7 @@ from techjobradar.discovery.sources import (
     merge_seeds,
     seed_key,
 )
+from techjobradar.load.loader import LoadResult, load_envelope
 from techjobradar.ops.logs import json_logging, log_context
 from techjobradar.ops.runs import new_run_id
 
@@ -84,14 +88,32 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder for raw responses")
     fetch.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON log")
 
+    load = commands.add_parser(
+        "load", help="load every raw response not loaded yet into PostgreSQL, oldest run first"
+    )
+    load.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder of raw responses")
+    load.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON log")
+
+    run = commands.add_parser("run", help="fetch every watched board, then load the results")
+    run.add_argument("--watchlist", type=Path, default=WATCHLIST_FILE, help="watchlist to read")
+    run.add_argument("--raw-dir", type=Path, default=RAW_DIR, help="folder for raw responses")
+    run.add_argument("--log-dir", type=Path, default=LOG_DIR, help="folder for the JSON logs")
+
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
             return run_fetch(args.watchlist, args.raw_dir, args.log_dir)
+        if args.command == "load":
+            return run_load(args.raw_dir, args.log_dir)
+        if args.command == "run":
+            return run_cycle(args.watchlist, args.raw_dir, args.log_dir)
         return run_discover(args.seeds, args.out_dir)
     except (ConfigError, RuntimeError) as error:
         # A missing file or setting: show the message, not a traceback.
         print(f"error: {error}", file=sys.stderr)
+        return 2
+    except psycopg.OperationalError as error:
+        print(f"error: can't reach the database ({error}). Is it running? Try `make db-up`.")
         return 2
 
 
@@ -331,6 +353,141 @@ def _summary_table(results: list[tuple[WatchedBoard, FetchResult]]) -> str:
             f"{board.name:<{width}}  {board.source:<10}  {result.status:<9}  {http:>4}  {jobs:>5}"
         )
     return "\n".join(lines)
+
+
+def run_cycle(
+    watchlist_path: Path,
+    raw_dir: Path,
+    log_dir: Path,
+    *,
+    throttle: Throttle | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """One full local cycle: fetch every watched board, then load everything landed.
+
+    Returns the worse of the two exit codes, so either step needing a look gives 1.
+    """
+    fetch_code = run_fetch(watchlist_path, raw_dir, log_dir, throttle=throttle, sleep=sleep)
+    print("\nLoading into PostgreSQL ...", flush=True)
+    load_code = run_load(raw_dir, log_dir)
+    return max(fetch_code, load_code)
+
+
+@dataclasses.dataclass(frozen=True)
+class LandedFile:
+    """A raw file in raw_dir, saved by fetch as <source>/<token>/<run_id>.json.gz."""
+
+    path: Path
+    source: str
+    token: str
+    run_id: str
+
+
+def run_load(raw_dir: Path, log_dir: Path) -> int:
+    """Load every landed file not loaded yet into PostgreSQL, oldest run first.
+
+    Loading in run order means a board's newer run always comes after its older ones. Each
+    file is its own transaction (techjobradar/load/loader.py): a file that can't be loaded is
+    logged, stays unloaded, and is tried again next time. Returns 1 if a board looks
+    suspiciously empty or a file couldn't be loaded, so a scheduler can raise an alarm.
+    """
+    results: list[LoadResult] = []
+    errors: list[tuple[LandedFile, str]] = []
+    with connect(autocommit=True) as conn:
+        pending = _pending_files(raw_dir, _last_loaded_runs(conn))
+        if not pending:
+            print("Nothing to load: every raw file is loaded already.")
+            return 0
+        log_dir.mkdir(parents=True, exist_ok=True)
+        for run_id, run_files in groupby(pending, key=lambda file: file.run_id):
+            files = list(run_files)
+            print(f"Run {run_id}: {len(files)} files", flush=True)
+            log_path = log_dir / f"load-{run_id}.jsonl"
+            with log_path.open("a", encoding="utf-8") as log_file, json_logging(run_id, log_file):
+                for file in files:
+                    try:
+                        result = _load_file(conn, file)
+                    except Exception as error:  # logged in _load_file; go on with the rest
+                        errors.append((file, f"{type(error).__name__}: {error}"))
+                        continue
+                    results.append(result)
+                    if note := _load_note(result):
+                        print(f"  {result.company} ({result.source}): {note}", flush=True)
+        open_now = conn.execute("SELECT count(*) FROM core.jobs WHERE status = 'open'").fetchone()
+
+    suspicious = [result for result in results if result.outcome == "suspicious_empty"]
+    print()
+    for result in suspicious:
+        print(f"Needs a look: {result.company} ({result.source}): {_load_note(result)}")
+    for file, error in errors:
+        print(f"Needs a look: {os.path.relpath(file.path)}: could not load ({error})")
+    loaded = [result for result in results if result.outcome != "skipped"]
+    print(
+        f"Done. Files loaded: {len(loaded)}."
+        f" New: {sum(r.new for r in loaded)}. Reopened: {sum(r.reopened for r in loaded)}."
+        f" Closed: {sum(r.closed for r in loaded)}."
+        f" Open postings now: {open_now[0] if open_now else 0}."
+        f" Needing a look: {len(suspicious) + len(errors)}."
+    )
+    print(f"JSON logs: {os.path.relpath(log_dir)}/load-<run_id>.jsonl")
+    return 1 if suspicious or errors else 0
+
+
+def _last_loaded_runs(conn: psycopg.Connection) -> dict[tuple[str, str], str]:
+    """Return {(source, token in lower case): last loaded run_id} for every loaded board."""
+    rows = conn.execute(
+        "SELECT source, lower(board_token), last_run_id FROM core.companies"
+        " WHERE last_run_id IS NOT NULL"
+    ).fetchall()
+    return {(source, token): run_id for source, token, run_id in rows}
+
+
+def _pending_files(raw_dir: Path, last_runs: dict[tuple[str, str], str]) -> list[LandedFile]:
+    """Return the landed files newer than their board's last loaded run, oldest run first.
+
+    This only saves reading files that are loaded already: load_envelope checks again.
+    """
+    files = []
+    for path in raw_dir.glob("*/*/*.json.gz"):
+        file = LandedFile(
+            path,
+            source=path.parent.parent.name,
+            token=path.parent.name,
+            run_id=path.name.removesuffix(".json.gz"),
+        )
+        if file.run_id > last_runs.get((file.source, file.token.lower()), ""):
+            files.append(file)
+    return sorted(files, key=lambda file: (file.run_id, file.source, file.token.lower()))
+
+
+def _load_file(conn: psycopg.Connection, file: LandedFile) -> LoadResult:
+    """Read one landed file and load it; log any error under the file's board, then re-raise."""
+    company = file.token  # until the file is read and gives the company's name
+    try:
+        envelope = read_landed(file.path)
+        company = envelope["company"]
+        with log_context(source=file.source, company=company):
+            return load_envelope(conn, envelope)
+    except Exception:
+        with log_context(source=file.source, company=company):
+            logger.exception("could not load this raw file", extra={"file": file.path})
+        raise
+
+
+def _load_note(result: LoadResult) -> str | None:
+    """Say in a few words what loading one board did; None if it changed nothing."""
+    if result.outcome == "suspicious_empty":
+        return f"suspicious empty: no postings came back, so all {result.open} stay open"
+    if result.outcome == "fetch_failed":
+        return "fetch failed, so no posting changed"
+    counts = [
+        (result.new, "new"),
+        (result.reopened, "reopened"),
+        (result.closed, "closed"),
+        (result.missed - result.closed, "missing (not closed yet)"),
+        (result.skipped_jobs, "jobs left out (see the JSON log)"),
+    ]
+    return ", ".join(f"{count} {label}" for count, label in counts if count) or None
 
 
 if __name__ == "__main__":

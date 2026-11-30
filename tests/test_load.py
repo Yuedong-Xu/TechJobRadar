@@ -1,0 +1,265 @@
+"""Prove the loader stores each posting's current state, and that loading is idempotent.
+
+Each test builds landed files (envelopes) in memory for one Greenhouse board, Acme, and loads
+them into the test database (the db fixture in conftest.py).
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import psycopg
+import pytest
+
+from techjobradar.load.loader import load_envelope
+from techjobradar.ops.runs import new_run_id
+
+T0 = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
+
+
+def job(number: int, title: str = "Data Engineer") -> dict[str, Any]:
+    """A Greenhouse job with only the fields the loader reads."""
+    return {
+        "id": number,
+        "title": title,
+        "location": {"name": "Toronto, ON"},
+        "absolute_url": f"https://job-boards.greenhouse.io/acme/jobs/{number}",
+    }
+
+
+def envelope(
+    jobs: list[Any], *, hour: int = 0, token: str = "acme", status: str | None = None
+) -> dict[str, Any]:
+    """A landed file for Acme's Greenhouse board, fetched `hour` hours after T0.
+
+    status defaults to what fetch would say: success, or empty when there are no jobs.
+    A failed or not_found file has no payload, as landing.py saves it.
+    """
+    fetched_at = T0 + timedelta(hours=hour)
+    status = status or ("success" if jobs else "empty")
+    http_status = {"failed": 500, "not_found": 404}.get(status, 200)
+    fetched = http_status == 200
+    return {
+        "run_id": new_run_id(fetched_at),
+        "company": "Acme",
+        "source": "greenhouse",
+        "token": token,
+        "url": f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs",
+        "fetched_at": fetched_at.isoformat(),
+        "status": status,
+        "http_status": http_status,
+        "job_count": len(jobs) if fetched else None,
+        "error": None if fetched else f"HTTP {http_status}",
+        "payload": {"jobs": jobs, "meta": {"total": len(jobs)}} if fetched else None,
+    }
+
+
+def jobs_table(db: psycopg.Connection) -> list[tuple[Any, ...]]:
+    """Return (id, title, status, first seen, last seen) for every stored posting."""
+    query = (
+        "SELECT source_job_id, title, status, first_seen_at, last_seen_at"
+        " FROM core.jobs ORDER BY job_id"
+    )
+    return db.execute(query).fetchall()
+
+
+def snapshot(db: psycopg.Connection) -> list[list[tuple[Any, ...]]]:
+    """Return every row of both tables, to compare whole database states."""
+    return [
+        db.execute("SELECT * FROM core.companies ORDER BY company_id").fetchall(),
+        db.execute("SELECT * FROM core.jobs ORDER BY job_id").fetchall(),
+    ]
+
+
+def test_a_first_load_opens_every_posting(db: psycopg.Connection) -> None:
+    result = load_envelope(db, envelope([job(1), job(2), job(3)]))
+
+    assert (result.outcome, result.postings, result.new, result.open) == ("loaded", 3, 3, 3)
+    assert jobs_table(db) == [
+        ("1", "Data Engineer", "open", T0, T0),
+        ("2", "Data Engineer", "open", T0, T0),
+        ("3", "Data Engineer", "open", T0, T0),
+    ]
+
+
+def test_loading_the_same_file_twice_leaves_identical_tables(db: psycopg.Connection) -> None:
+    file = envelope([job(1), job(2)])
+    load_envelope(db, file)
+    before = snapshot(db)
+
+    result = load_envelope(db, file)
+
+    assert result.outcome == "skipped"
+    assert snapshot(db) == before
+
+
+def test_a_second_run_with_the_same_postings_changes_only_last_seen(
+    db: psycopg.Connection,
+) -> None:
+    load_envelope(db, envelope([job(1), job(2)], hour=0))
+
+    result = load_envelope(db, envelope([job(1), job(2)], hour=1))
+
+    assert (result.outcome, result.new, result.open) == ("loaded", 0, 2)
+    one_hour_later = T0 + timedelta(hours=1)
+    assert jobs_table(db) == [
+        ("1", "Data Engineer", "open", T0, one_hour_later),
+        ("2", "Data Engineer", "open", T0, one_hour_later),
+    ]
+
+
+def test_a_changed_field_is_overwritten_with_the_latest_value(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1, "Data Engineer")], hour=0))
+
+    load_envelope(db, envelope([job(1, "Senior Data Engineer")], hour=1))
+
+    # Still one row, now with the new title; no history is kept.
+    assert jobs_table(db) == [("1", "Senior Data Engineer", "open", T0, T0 + timedelta(hours=1))]
+
+
+def test_an_older_file_after_a_newer_one_is_skipped(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1), job(2)], hour=1))
+    before = snapshot(db)
+
+    result = load_envelope(db, envelope([job(1)], hour=0))
+
+    assert result.outcome == "skipped"
+    assert snapshot(db) == before
+
+
+def test_bad_jobs_are_left_out_and_logged(
+    db: psycopg.Connection, caplog: pytest.LogCaptureFixture
+) -> None:
+    jobs = [job(1), {"title": "No id"}, job(1, "Same id again"), {"id": 2, "title": " "}]
+
+    result = load_envelope(db, envelope(jobs))
+
+    assert (result.postings, result.skipped_jobs, result.new) == (1, 3, 1)
+    assert jobs_table(db) == [("1", "Data Engineer", "open", T0, T0)]  # the first one wins
+    skipped = [(r.position, r.reason) for r in caplog.records if r.message == "skipped a job"]
+    assert skipped == [(1, "no id"), (2, "repeats id 1"), (3, "no title")]
+
+
+def test_a_token_spelled_differently_is_the_same_board(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1)], hour=0, token="Acme"))
+
+    load_envelope(db, envelope([job(1)], hour=1, token="acme"))
+
+    companies = db.execute("SELECT board_token FROM core.companies").fetchall()
+    assert companies == [("acme",)]  # one board, under the latest spelling
+    assert len(jobs_table(db)) == 1
+
+
+# Closing is conservative (CLAUDE.md rule 3).
+
+
+def states(db: psycopg.Connection) -> list[tuple[str, str, int]]:
+    """Return (id, status, missed runs) for every stored posting."""
+    query = "SELECT source_job_id, status, missed_runs FROM core.jobs ORDER BY job_id"
+    return db.execute(query).fetchall()
+
+
+def load_runs(db: psycopg.Connection, *runs: list[int]) -> None:
+    """Load one file per list of job numbers, an hour apart, starting at T0."""
+    for hour, numbers in enumerate(runs):
+        load_envelope(db, envelope([job(number) for number in numbers], hour=hour))
+
+
+def test_a_posting_closes_only_after_two_misses_in_a_row(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1), job(2)], hour=0))
+
+    first_miss = load_envelope(db, envelope([job(1)], hour=1))
+
+    assert (first_miss.missed, first_miss.closed) == (1, 0)
+    assert states(db) == [("1", "open", 0), ("2", "open", 1)]
+
+    second_miss = load_envelope(db, envelope([job(1)], hour=2))
+
+    assert (second_miss.missed, second_miss.closed, second_miss.open) == (1, 1, 1)
+    assert states(db) == [("1", "open", 0), ("2", "closed", 2)]
+    closed_at = db.execute("SELECT closed_at FROM core.jobs WHERE source_job_id = '2'")
+    assert closed_at.fetchone() == (T0 + timedelta(hours=2),)
+
+
+@pytest.mark.parametrize("status", ["failed", "not_found"])
+def test_a_failed_fetch_neither_counts_nor_resets_a_miss(
+    db: psycopg.Connection, status: str
+) -> None:
+    load_runs(db, [1, 2], [1])  # job 2 has missed one run
+
+    result = load_envelope(db, envelope([], hour=2, status=status))
+
+    assert result.outcome == "fetch_failed"
+    assert states(db) == [("1", "open", 0), ("2", "open", 1)]  # nothing changed
+    load_envelope(db, envelope([job(1)], hour=3))  # the next successful run misses it again
+    assert states(db) == [("1", "open", 0), ("2", "closed", 2)]
+
+
+def test_a_posting_seen_again_starts_its_count_over(db: psycopg.Connection) -> None:
+    load_runs(db, [1, 2], [1], [1, 2], [1])
+
+    assert states(db) == [("1", "open", 0), ("2", "open", 1)]  # two misses, but not in a row
+
+
+def test_a_closed_posting_that_comes_back_is_reopened(db: psycopg.Connection) -> None:
+    load_runs(db, [1, 2], [1], [1])  # job 2 closes at hour 2
+
+    result = load_envelope(db, envelope([job(1), job(2)], hour=3))
+
+    assert (result.new, result.reopened) == (0, 1)
+    query = (
+        "SELECT status, closed_at, missed_runs, first_seen_at"
+        " FROM core.jobs WHERE source_job_id = '2'"
+    )
+    assert db.execute(query).fetchone() == ("open", None, 0, T0)  # first seen time kept
+
+
+def test_loading_a_file_twice_cannot_count_a_miss_twice(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1), job(2)], hour=0))
+    file = envelope([job(1)], hour=1)
+
+    load_envelope(db, file)
+    load_envelope(db, file)  # the same file again, as a repeated delivery would do
+
+    assert states(db) == [("1", "open", 0), ("2", "open", 1)]  # one miss, not two
+
+
+def test_a_sudden_empty_closes_nothing_for_24_hours(
+    db: psycopg.Connection, caplog: pytest.LogCaptureFixture
+) -> None:
+    load_envelope(db, envelope([job(n) for n in range(1, 6)], hour=0))  # 5 open
+
+    for hour in (1, 24):  # empty from hour 1; at hour 24 that is only 23 hours
+        result = load_envelope(db, envelope([], hour=hour))
+        assert (result.outcome, result.open) == ("suspicious_empty", 5)
+
+    assert {missed for _, _, missed in states(db)} == {0}
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert [r.message for r in warnings] == ["suspicious empty: no postings, so none closed"] * 2
+
+    believed = load_envelope(db, envelope([], hour=25))  # empty for 24 hours: believed
+
+    assert (believed.outcome, believed.missed, believed.closed) == ("loaded", 5, 0)
+    closing = load_envelope(db, envelope([], hour=26))
+    assert (closing.closed, closing.open) == (5, 0)
+
+
+def test_postings_coming_back_end_a_suspicious_empty(db: psycopg.Connection) -> None:
+    five = [job(n) for n in range(1, 6)]
+    load_envelope(db, envelope(five, hour=0))
+    load_envelope(db, envelope([], hour=1))  # suspicious from hour 1
+
+    load_envelope(db, envelope(five, hour=2))  # they're back
+
+    assert db.execute("SELECT empty_since FROM core.companies").fetchone() == (None,)
+    later = load_envelope(db, envelope([], hour=30))
+    assert later.outcome == "suspicious_empty"  # a new empty starts a new 24-hour hold
+
+
+def test_an_empty_board_with_few_postings_counts_as_misses(db: psycopg.Connection) -> None:
+    load_runs(db, [1, 2, 3])
+
+    result = load_envelope(db, envelope([], hour=1))  # fewer than 5 open: not suspicious
+
+    assert (result.outcome, result.missed) == ("loaded", 3)
+    load_envelope(db, envelope([], hour=2))
+    assert {status for _, status, _ in states(db)} == {"closed"}
