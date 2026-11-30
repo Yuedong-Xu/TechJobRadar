@@ -26,7 +26,11 @@ def test_supported_board_links(url: str, source: str, token: str) -> None:
     ("url", "source"),
     [
         ("https://jobs.eu.lever.co/acme", "lever-eu"),
+        ("https://job-boards.eu.greenhouse.io/acme/jobs/4512345", "greenhouse-eu"),
+        ("https://boards.eu.greenhouse.io/acme", "greenhouse-eu"),
+        ("https://job-boards.anz.greenhouse.io/acme", "greenhouse-anz"),
         ("https://acme.wd3.myworkdayjobs.com/en-US/Acme_Careers", "workday"),
+        ("https://wd5.myworkdaysite.com/recruiting/acme/careers", "workday"),
         ("https://jobs.smartrecruiters.com/Acme", "smartrecruiters"),
         ("https://apply.workable.com/acme/", "workable"),
     ],
