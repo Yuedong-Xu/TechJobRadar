@@ -164,6 +164,102 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
 - **On-target earnings are not base salary.** Keep the Greenhouse range `title` so the two
   can be told apart.
 
+## Seed sources for discovery
+
+These are lists of companies or job links, not job-board APIs. Discovery reads them to find
+boards, then probes each board with the connectors above (PLAN §1.1). Checked by hand on
+2026-11-29; samples are in `data/samples/` (gitignored).
+
+| | SimplifyJobs lists (GitHub) | yc-oss |
+|---|---|---|
+| What it is | Two crowd-sourced lists of tech postings, updated daily: new grad and internships | An unofficial copy of the YC company directory, updated daily |
+| Request | `GET https://raw.githubusercontent.com/SimplifyJobs/{repo}/dev/.github/scripts/listings.json` | `GET https://yc-oss.github.io/api/companies/hiring.json` |
+| Size (2026-11-29) | New grad: 18,268 postings, 12.6 MB. Intern: 17,640 postings, 13.2 MB | 1,477 hiring companies, 2.6 MB |
+| What we use | `url` (names the ATS board), `company_name`, `locations` | `name`, `regions`, `all_locations` |
+| Job links? | Yes | No: names and websites only |
+| Unchanged since last time? | Send `If-None-Match` with the last `ETag`: 304, empty body | Same (it also sends `Last-Modified`) |
+| Licence | None | None |
+
+### SimplifyJobs lists
+
+Repos: <https://github.com/SimplifyJobs/New-Grad-Positions> and
+<https://github.com/SimplifyJobs/Summer2027-Internships>.
+
+**Endpoint**
+- The data file is `.github/scripts/listings.json` on the default branch, `dev`. The README
+  tables are generated from it.
+- The internship repo is renamed every year. `Summer2026-Internships` now redirects to
+  `Summer2027-Internships`, and the old raw URL still returns 200, but use the current name.
+
+**Fields** (per posting)
+- `id`, `company_name`, `title`, `url` (the posting on the company's ATS), `locations[]`,
+  `active`, `is_visible`, `date_posted` and `date_updated` (Unix seconds), `category`,
+  `sponsorship`, `degrees[]`, `source`. The internship list adds `terms[]`.
+- `company_url` is a simplify.jobs page, not the company's own site.
+
+**What it holds** (new grad / intern)
+- Closed postings stay in the file: 3,165 / 5,296 are `active`. A closed posting's link still
+  names a board, so every posting is a usable seed; the probe decides if the board is live.
+- Links by system: Workday 8,251 / 8,142; Greenhouse 1,472 / 1,517; Ashby 861 / 879;
+  Lever 533 / 453; SmartRecruiters 581 / 513; Workable 354 / 167; other 6,206 / 5,933.
+- Both lists together name 1,861 distinct Greenhouse, Lever and Ashby boards (813 / 314 / 722
+  not found in Step 2). With one known token per board, probing them all takes about one
+  request each.
+- Postings in Canada (rough check with the Step 2 Canada words): Workday 485 / 1,446, versus
+  160 / 278 for Greenhouse, Lever and Ashby together. **Workday is the biggest gap for
+  Canadian roles.**
+
+**Quirks**
+- Hosts the link parser doesn't know yet: Greenhouse's regional boards
+  (`job-boards.eu.greenhouse.io`: 149 links; `boards.eu.greenhouse.io`: 3;
+  `job-boards.anz.greenhouse.io`: 1) and Workday's second domain `wdN.myworkdaysite.com`
+  (267 links).
+
+**Terms**
+- No licence file, so the authors keep all rights to the list. We read it only to find board
+  links and never republish it.
+
+### yc-oss
+
+Repo and docs: <https://github.com/yc-oss/api> (README).
+
+**Endpoint**
+- `hiring.json` holds companies currently hiring; `all.json` holds all 6,408 launched
+  companies. There are also `meta.json`, one file per batch, and a daily change log at
+  `changes/latest.json`.
+- A daily GitHub Actions job builds it from the YC website's Algolia search index. It "only
+  includes publicly launched companies".
+
+**Fields** (per company)
+- `id`, `name`, `slug`, `former_names`, `website`, `one_liner`, `all_locations` (text such as
+  `Toronto, ON, Canada; Remote`), `regions[]`, `isHiring`, `status`, `team_size`, `batch`,
+  `industries`, `tags`, and `url` (the company's YC page).
+
+**Quirks**
+- No job or ATS links, so every YC seed is name-only and discovery has to guess the token.
+- The region `America / Canada` (1,227 hiring companies) means North America, not Canada.
+  Only 33 hiring companies list the region `Canada`; 747 list `Canada` or `Remote`.
+
+**Terms**
+- No licence file, and the API is unofficial. We use only company names as seeds.
+
+### Looked at, not used
+
+- **Canada-only lists on GitHub** (for example `Francklin9999/canada-internship`,
+  `hanzili/canada_sde_junior_new_grad_position`, `zapplyjobs/Canada-Internships-2027`):
+  Markdown only, with no data file. In `Francklin9999/canada-internship`'s `NEW_GRAD.md`,
+  most links went to Workday (153), Oracle, SmartRecruiters, UltiPro and Dayforce; only 21
+  were Greenhouse and 11 Lever.
+
+### Rules that follow
+
+- **Every posting is a seed.** Take the board from every link, open or closed, and keep each
+  (source, token) once.
+- **Download only when changed.** Keep the last `ETag` and send `If-None-Match`; a 304 means
+  nothing to do.
+- **yc-oss seeds are name-only.** Filter them to Canada first, because each one costs several
+  guessed probes.
+
 ## Not verified yet
 
 - Whether Greenhouse returns `pay_input_ranges` without `pay_transparency=true`. We always
@@ -172,6 +268,9 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
 - Whether Ashby's public API ever returns unlisted jobs (`isListed: false`). The sample had
   none.
 - How each API signals rate limiting: status 429? `Retry-After` in seconds or as a date?
+- Which API host serves Greenhouse's regional boards (`job-boards.eu.greenhouse.io`). Until it
+  is checked, discovery reports them as unsupported, like Lever's EU instance.
+- What rate limit `raw.githubusercontent.com` applies to downloads without a GitHub token.
 
 ## How to re-check
 
@@ -182,3 +281,6 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
    `jq '.jobs[0] | keys' data/samples/greenhouse-discord.json`.
 3. Update this file, and refresh `tests/fixtures/` if a response's shape changed
    (see `tests/fixtures/README.md`).
+4. For the seed sources, download each file from the table above into its own folder under
+   `data/samples/`, then check the fields, for example with
+   `jq -c '[.[] | keys] | add | unique' data/samples/simplify-newgrad/listings.json`.
