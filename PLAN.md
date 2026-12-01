@@ -267,6 +267,8 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the r√©sum√
 
 **Build:**
 - A new AWS account on the Free plan, then an AWS Budgets alert before any other resource. Check first that the Free plan covers every service below.
+- Region `ca-central-1` (decided 2026-11-30): about $1 a month more than `us-east-1` for RDS, and the data stays in Canada.
+- Sign-in: root is used only for billing settings, with MFA. Daily work uses the IAM user with MFA, and the CLI signs in with `aws login` (temporary credentials, no long-lived access keys). Done on 2026-11-30, together with a $20 monthly budget.
 - S3 (`raw/` with a 30-day lifecycle rule; `config/` for the watchlists and alert rules).
 - Three Lambdas as container images.
 - EventBridge Scheduler: fetch hourly. Pausing the schedule switches TechJobRadar off without deleting anything.
@@ -436,6 +438,7 @@ techjobradar/
 | **Total** | **about $15** |
 
 **Free plan (checked 2026-11-30).** A new AWS account gets $100 in credits, plus up to $100 more for trying some services, and pays nothing unless it upgrades to the Paid plan. The plan ends after 6 months or when the credits run out, whichever comes first. At about $15 a month, the credits should cover the months until my interviews.
+- The account was created on 2026-11-30 on the Free plan, so the plan ends by 2026-05-30 at the latest.
 - Before the plan ends: decide whether to upgrade (about $15 a month from then on) or switch off. Step 6 checks what happens to an account that doesn't upgrade, and sets a reminder.
 - Switching off: pause the schedule (the cost stays about the same, since RDS is still running), stop RDS (AWS starts it again after 7 days), or snapshot and delete it (only snapshot storage is billed).
 - Redshift is Stretch only, on its own $300 trial, which isn't part of the Free plan.
