@@ -134,7 +134,7 @@ The data is small: thousands to tens of thousands of rows. A separate serving st
 **3. Store the current state only (decided 2026-11-30).**
 - PostgreSQL keeps one row per posting with its latest fields, and marks a posting that disappears as closed. There are no versions or change events.
 - Raw responses are stored gzip-compressed (`.json.gz`, 7–19× smaller; a 411-board run is about 51 MB) for debugging and reloading.
-- The raw files are the only history: kept locally, and in S3 with a 30-day expiry from Step 6.
+- The raw files are the only history: kept locally, and in S3 for 7 days from Step 6 (enough to debug or reload a recent run, and about 9 GB).
 - Storing only the current state is small: 39,965 postings take 23 MB.
 
 **4. Three Lambdas, with S3 as the bridge.**
@@ -269,7 +269,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - A new AWS account on the Free plan, then an AWS Budgets alert before any other resource. Check first that the Free plan covers every service below.
 - Region `ca-central-1` (decided 2026-11-30): about $1 a month more than `us-east-1` for RDS, and the data stays in Canada.
 - Sign-in: root is used only for billing settings, with MFA. Daily work uses the IAM user with MFA, and the CLI signs in with `aws login` (temporary credentials, no long-lived access keys). Done on 2026-11-30, together with a $20 monthly budget.
-- S3 (`raw/` with a 30-day lifecycle rule; `config/` for the watchlists and alert rules).
+- S3 (`raw/` with a 7-day lifecycle rule; `config/` for the watchlists and alert rules).
 - Three Lambdas as container images.
 - EventBridge Scheduler: fetch hourly. Pausing the schedule switches TechJobRadar off without deleting anything.
 - RDS PostgreSQL: the smallest instance, single-AZ, not publicly accessible.
@@ -428,18 +428,29 @@ techjobradar/
 - S3 lifecycle rules on `raw/`.
 - One small single-AZ RDS instance.
 
-**Expected monthly cost** (estimates from 2026-11-30; Step 6 checks them against the AWS pricing pages before creating anything):
+**Expected monthly cost** (ca-central-1 on-demand prices from the AWS Price List API, checked 2026-11-30; usage from the 2026-11-30 runs: about 51 MB of raw data and 350 KB of logs per hourly run, and a 6-minute fetch):
 
-| Item | Per month |
-|---|---|
-| RDS PostgreSQL, smallest instance, always on, plus 20 GB storage | about $13–15 |
-| Lambda, S3, EventBridge Scheduler, CloudWatch, SNS at this size | about $0–1 |
-| Dashboard hosting (Step 8): S3 + CloudFront, FastAPI on Lambda | about $0–1 |
-| **Total** | **about $15** |
+| Item | Price | Per month |
+|---|---|---|
+| RDS PostgreSQL db.t4g.micro, Single-AZ, always on | $0.018 per hour | $13.14 |
+| RDS gp3 storage, 20 GB | $0.127 per GB-month | $2.54 |
+| S3: raw files kept 7 days (about 9 GB), about 2,200 PUTs | $0.025 per GB-month; $0.0055 per 1,000 PUTs | about $0.25 |
+| Lambda arm64: about 150,000 GB-seconds and 3,000 requests | free up to 400,000 GB-seconds and 1 million requests | $0 |
+| CloudWatch Logs: about 0.25 GB; 4 alarms | free up to 5 GB and 10 alarms ($0.55 per GB, $0.10 per alarm after) | $0 |
+| ECR: one image of about 300 MB | free up to 500 MB in the first year, then $0.10 per GB-month | $0 |
+| S3 gateway endpoint; no NAT, no public IPv4 | gateway endpoints are free; a public IPv4 would be $0.005 per hour | $0 |
+| Dashboard hosting (Step 8): S3 + CloudFront, FastAPI on Lambda | to check in Step 8 | about $0–1 |
+| **Total** | | **about $16** |
 
-**Free plan (checked 2026-11-30).** A new AWS account gets $100 in credits, plus up to $100 more for trying some services, and pays nothing unless it upgrades to the Paid plan. The plan ends after 6 months or when the credits run out, whichever comes first. At about $15 a month, the credits should cover the months until my interviews.
-- The account was created on 2026-11-30 on the Free plan, so the plan ends by 2026-05-30 at the latest.
-- Before the plan ends: decide whether to upgrade (about $15 a month from then on) or switch off. Step 6 checks what happens to an account that doesn't upgrade, and sets a reminder.
+T4g instances run in Unlimited mode: if the database's average CPU stays above its baseline, CPU credits cost $0.075 per vCPU-hour. The load uses the CPU for seconds per hour, so this should stay at $0; the CPUCreditBalance metric shows it.
+
+**Free plan (checked 2026-11-30 in the AWS Free Tier FAQ and billing docs).**
+- A new account gets $100 in credits, plus up to $100 more for activities in the console's "Explore AWS" widget (filter "Earn AWS credits"). The activities must be done within 6 months, and their credits expire 12 months after the account was created. Nothing is charged unless the account upgrades to the Paid plan.
+- The plan ends after 6 months or when the credits run out, whichever comes first. This account was created on 2026-11-30, so it ends by 2026-05-30 at the latest.
+- At about $16 a month, $100 lasts about 6 months, which leaves almost no margin. **Earn the extra $100 early.** The Billing "Credits" page shows what's left.
+- When the plan ends without an upgrade, AWS suspends the account: resources stop and the data can't be reached. AWS keeps the data for 90 days, then permanently deletes the account and everything in it. Upgrading within the 90 days restores access.
+- So before 2026-05-30, decide: upgrade to the Paid plan (about $16 a month from then on), or export what I want to keep and let it end. Set a calendar reminder for 2026-05-01.
+- RDS and S3 are listed as available on both plans. The docs give no full list of services excluded from the Free plan, only that it excludes services "that could possibly deplete your credits" (such as Savings Plans and Reserved Instances). Lambda, ECR, EventBridge Scheduler, SNS, CloudWatch and SSM are confirmed when each is created.
 - Switching off: pause the schedule (the cost stays about the same, since RDS is still running), stop RDS (AWS starts it again after 7 days), or snapshot and delete it (only snapshot storage is billed).
 - Redshift is Stretch only, on its own $300 trial, which isn't part of the Free plan.
 
