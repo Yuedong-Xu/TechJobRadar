@@ -12,13 +12,13 @@ SECOND = Message(text="<b>TechJobRadar</b>: 2 new postings (2/2) — café", job
 
 
 def test_names_sort_by_run_then_part() -> None:
-    names = [item_name("20261130T150000Z", 10), item_name("20261130T150000Z", 2)]
-    names.append(item_name("20261130T140000Z", 1))
+    names = [item_name("20261130T150000Z", 10, SECOND), item_name("20261130T150000Z", 2, FIRST)]
+    names.append(item_name("20261130T140000Z", 1, SECOND))
 
     assert sorted(names) == [
-        "20261130T140000Z-001",
-        "20261130T150000Z-002",
-        "20261130T150000Z-010",
+        "20261130T140000Z-001-7",
+        "20261130T150000Z-002-3",
+        "20261130T150000Z-010-7",
     ]
 
 

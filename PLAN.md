@@ -106,7 +106,7 @@ S3 raw/ ------(S3 event)------> Lambda "load" (in VPC; S3 via gateway endpoint)
                                         |
                                         |  new jobs matching my alert rules
                                         v
-                                Lambda "notify" -> Telegram, recorded in ops.alerts_sent
+                                recorded in ops.alerts_sent + S3 outbox/ -> Lambda "notify" -> Telegram
 
 Step 8:  React (S3 + CloudFront) -> FastAPI -> RDS (core, mart views)
 Always:  CloudWatch Logs -> metric filters -> alarms -> SNS email
@@ -116,7 +116,8 @@ Laptop:  discovery (when I add seeds) -> upload watchlists to S3 config/
 **Local first.** The same code runs on a laptop with Docker PostgreSQL before anything moves to AWS, and the laptop stays where code is written and tested.
 
 **Open for Step 6's plan.** Both are checked against the AWS docs before building:
-- "notify" needs the database, for the send-once transaction in `ops.alerts_sent`, and the internet, for Telegram. A Lambda outside the VPC can't reach a private RDS, and one inside can't reach the internet without a NAT gateway. Possible answers: notify reports back through S3, IPv6 egress, or a different split.
+- ~~"notify" needs both the database and the internet.~~ Solved by the outbox (decision 5): "load" queues to S3, "notify" delivers without the database.
+- "notify" runs on each new `outbox/` item. A failed message must also be retried when no new item arrives, so "notify" runs on the hourly schedule too (Step 6.2).
 - A full fetch of 411 boards must fit in Lambda's 15-minute limit; if it doesn't, split the run by source.
 
 ### Design decisions
@@ -143,13 +144,15 @@ A Lambda inside a VPC can't reach the internet or most AWS APIs without a NAT ga
 - "load" (writes to RDS) runs inside the VPC.
 - S3 connects them through a free gateway endpoint and S3 events.
 
-**5. Alerts are idempotent (built in Step 5, `docs/alerts.md`).**
+**5. Alerts are idempotent, through a transactional outbox (Step 5; outbox in Step 6, `docs/alerts.md`).**
 - Each posting is alerted at most once per channel. `ops.alerts_sent` records every alert, and its primary key (job_id, channel) refuses a second one.
-- Each Telegram message is sent in one transaction: insert its postings' rows, send, commit.
-  - A failed send rolls back, so the next run sends those postings.
-  - A second run at the same moment fails on the primary key before it sends.
-- Exactly once isn't possible with an outside service. If Telegram accepted a message but its answer was lost, the next run sends it again.
-- Committing first and sending after would lose alerts whenever Telegram is down. A rare duplicate is the smaller harm.
+- Step 5 sent each message inside its transaction. On AWS that needs one Lambda with both the database and the internet, so Step 6 splits it in two (decided 2026-12-02):
+  - **queue** ("load", in the VPC): one transaction inserts the rows, puts the messages in the outbox (S3 `outbox/`; `data/outbox/` locally), then commits.
+  - **deliver** ("notify", outside the VPC): sends each pending message oldest first, and marks it sent only after Telegram accepted it. A failed one stays pending for the next delivery.
+  - A second run at the same moment fails on the primary key before it puts anything.
+  - Rejected: IPv6 egress from the VPC, because not every job board may answer over IPv6.
+- Exactly once isn't possible with an outside service. Every failure (a lost answer, a failed mark-sent, a failed COMMIT after the put) ends in a duplicate, never a lost alert. A rare duplicate is the smaller harm.
+- `sent_at` means queued, not accepted (migration 0005).
 
 ---
 

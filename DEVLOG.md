@@ -10,6 +10,19 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-02: Two alert runs in the same second clashed in the outbox
+
+- **Symptom:** after the switch to the outbox, `test_only_postings_not_sent_yet_are_sent` failed: the second `make alert` sent nothing.
+- **Cause:**
+  - Outbox items were named `<run_id>-<part>`, and a run id counts whole seconds (`20261202T150000Z`).
+  - The test's two runs started in the same second, so the second run's first message was also `...-001`. `put` refused the used name, and the transaction rolled back.
+  - Nothing was lost: the postings stayed pending for the next run. But a clock-based name was assumed to be unique, and it wasn't.
+- **Fix:** names end with the message's first job_id (`<run_id>-<part>-<job_id>`). Two runs never queue the same posting (the primary key of `ops.alerts_sent`), so their names differ. A new test queues twice under one run id.
+- **How it was found:** the existing alert tests, run right after the change. They run fast enough to share a second.
+- **AI-written code involved?** Yes. Claude Code designed the names. The lesson: base uniqueness on what the database guarantees, not on the clock.
+
+---
+
 ## 2026-11-30: A test assumed job_id has no gaps
 
 - **Symptom:** an alert test expected the second posting it loaded to have job_id 2. It had 3.

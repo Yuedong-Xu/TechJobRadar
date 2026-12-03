@@ -137,7 +137,8 @@ def send_message(client: httpx.Client, chat: TelegramChat, text: str) -> None:
     """Send one HTML message to the chat, or raise TelegramError saying why it failed.
 
     It is tried once only. sendMessage is not idempotent: retrying after a timeout could
-    deliver the message twice. The caller rolls back instead, and the next run tries again.
+    deliver the message twice. The message stays in the outbox instead, and the next
+    delivery tries again.
     """
     payload = {
         "chat_id": chat.chat_id,

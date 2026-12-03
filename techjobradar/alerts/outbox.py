@@ -46,13 +46,15 @@ class Outbox(Protocol):
         ...
 
 
-def item_name(run_id: str, part: int) -> str:
-    """Return the outbox name of a run's part-th message, such as 20261130T150000Z-001.
+def item_name(run_id: str, part: int, message: Message) -> str:
+    """Return the outbox name of a run's part-th message, such as 20261130T150000Z-001-42.
 
     The run id comes first and the part is zero-padded, so names sort oldest run first and,
-    within a run, in message order.
+    within a run, in message order. The message's first job_id comes last: run ids count
+    whole seconds, so two runs can share one, but never a posting (ops.alerts_sent's primary
+    key), so their names differ.
     """
-    return f"{run_id}-{part:03d}"
+    return f"{run_id}-{part:03d}-{message.job_ids[0]}"
 
 
 def to_json(message: Message) -> bytes:

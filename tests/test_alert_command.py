@@ -3,6 +3,7 @@ that `make alert-preview` sends nothing; and that `make run` sends alerts after 
 
 Postings go into the test database through the real loader (the db fixture). respx plays
 Telegram with a fake token and chat (the telegram fixture), so nothing reaches Telegram.
+The outbox is a folder in tmp_path, never data/outbox/.
 """
 
 import json
@@ -17,6 +18,7 @@ import pytest
 import respx
 
 from techjobradar import cli
+from techjobradar.alerts.outbox import LocalOutbox
 from techjobradar.connectors import CONNECTORS
 from techjobradar.discovery.probe import Throttle
 from techjobradar.load.loader import load_envelope
@@ -92,7 +94,14 @@ def telegram(respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> r
 
 def alert(rules: Path, tmp_path: Path, *, preview: bool = False) -> int:
     """Run `make alert`, or `make alert-preview`, without waiting between messages."""
-    return cli.run_alert(rules, tmp_path / "logs", preview=preview, sleep=lambda seconds: None)
+    return cli.run_alert(
+        rules, tmp_path / "logs", outbox=outbox(tmp_path), preview=preview, sleep=lambda s: None
+    )
+
+
+def outbox(tmp_path: Path) -> LocalOutbox:
+    """The test's outbox: a folder in tmp_path."""
+    return LocalOutbox(tmp_path / "outbox")
 
 
 def texts(route: respx.Route) -> list[str]:
@@ -177,7 +186,7 @@ def test_only_postings_not_sent_yet_are_sent(
     assert recorded_ids(db) == [1, 2]
 
 
-def test_a_failed_message_is_rolled_back_and_sent_next_run(
+def test_a_failed_message_stays_in_the_outbox_and_is_sent_next_run(
     db: psycopg.Connection,
     rules: Path,
     tmp_path: Path,
@@ -191,15 +200,46 @@ def test_a_failed_message_is_rolled_back_and_sent_next_run(
     assert alert(rules, tmp_path) == 1
 
     first, failed = texts(telegram)
-    assert recorded_ids(db) == sorted(job_ids(first))  # the failed message left no rows
+    assert recorded_ids(db) == list(range(1, 41))  # all recorded when queued
+    [waiting] = outbox(tmp_path).pending()
+    assert waiting.message.text == failed
     assert "Needs a look: message 2/2 wasn't sent" in capsys.readouterr().out
 
     telegram.side_effect = None  # Telegram works again
-    assert alert(rules, tmp_path) == 0
+    assert alert(rules, tmp_path) == 0  # nothing new, but the outbox is delivered
 
     [retry] = texts(telegram)[2:]
-    assert job_ids(retry) == job_ids(failed)  # exactly the postings that failed
-    assert recorded_ids(db) == list(range(1, 41))
+    assert retry == failed  # exactly the message that failed
+    assert outbox(tmp_path).pending() == []
+    assert "Alerts: no new matching postings." in capsys.readouterr().out
+
+
+def test_sent_messages_leave_the_outbox(
+    db: psycopg.Connection, rules: Path, tmp_path: Path, telegram: respx.Route
+) -> None:
+    load(db, [job(1)])
+
+    alert(rules, tmp_path)
+
+    assert outbox(tmp_path).pending() == []
+    assert len(list((tmp_path / "outbox" / "sent").glob("*.json"))) == 1
+
+
+def test_an_outbox_failure_records_and_sends_nothing(
+    db: psycopg.Connection,
+    rules: Path,
+    tmp_path: Path,
+    telegram: respx.Route,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    load(db, [job(1)])
+    (tmp_path / "outbox").write_text("a file where the folder should be", encoding="utf-8")
+
+    assert alert(rules, tmp_path) == 1
+
+    assert recorded(db) == []  # rolled back, so the next run queues the posting again
+    assert telegram.call_count == 0
+    assert "Needs a look: the new postings weren't queued" in capsys.readouterr().out
 
 
 def test_a_posting_closed_and_reopened_is_not_sent_again(
@@ -262,6 +302,7 @@ def test_preview_sends_and_records_nothing(
     assert "Nothing was sent or recorded." in printed
     assert recorded(db) == []
     assert not (tmp_path / "logs").exists()
+    assert not (tmp_path / "outbox").exists()
 
 
 def test_alerts_need_telegram_settings(db: psycopg.Connection, rules: Path, tmp_path: Path) -> None:
@@ -312,6 +353,7 @@ def test_run_sends_alerts_after_loading(
         tmp_path / "raw",
         tmp_path / "logs",
         rules,
+        outbox=outbox(tmp_path),
         throttle=Throttle(interval=0),
         sleep=lambda seconds: None,
     )

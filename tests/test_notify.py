@@ -82,8 +82,22 @@ def test_queuing_records_the_postings_and_fills_the_outbox(
     queue_and_record(db, outbox, two_messages(job_ids), run_id=RUN_ID, queued_at=T0)
 
     assert pending_jobs(db) == []  # every posting is recorded, so none is queued again
-    assert [item.name for item in outbox.pending()] == [f"{RUN_ID}-001", f"{RUN_ID}-002"]
+    names = [f"{RUN_ID}-001-{job_ids[0]}", f"{RUN_ID}-002-{job_ids[2]}"]
+    assert [item.name for item in outbox.pending()] == names
     assert [item.message for item in outbox.pending()] == two_messages(job_ids)
+
+
+def test_two_runs_in_the_same_second_queue_under_different_names(
+    db: psycopg.Connection, tmp_path: Path
+) -> None:
+    first, second = load_jobs(db, 2)
+    outbox = LocalOutbox(tmp_path)
+
+    # Run ids count whole seconds, so two quick runs can share one.
+    queue_and_record(db, outbox, [Message("a", (first,))], run_id=RUN_ID, queued_at=T0)
+    queue_and_record(db, outbox, [Message("b", (second,))], run_id=RUN_ID, queued_at=T0)
+
+    assert [item.message.text for item in outbox.pending()] == ["a", "b"]
 
 
 def test_queuing_the_same_postings_twice_is_refused_before_the_outbox(
@@ -97,7 +111,7 @@ def test_queuing_the_same_postings_twice_is_refused_before_the_outbox(
     with pytest.raises(psycopg.errors.UniqueViolation):
         queue_and_record(db, outbox, two_messages(job_ids), run_id="20261202T160000Z", queued_at=T0)
 
-    assert [item.name for item in outbox.pending()] == [f"{RUN_ID}-001", f"{RUN_ID}-002"]
+    assert len(outbox.pending()) == 2  # the first run's messages only
 
 
 def test_an_outbox_failure_rolls_back_the_records(db: psycopg.Connection, tmp_path: Path) -> None:

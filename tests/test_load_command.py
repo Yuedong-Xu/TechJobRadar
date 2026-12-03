@@ -10,6 +10,7 @@ import pytest
 import respx
 
 from techjobradar import cli
+from techjobradar.alerts.outbox import LocalOutbox
 from techjobradar.connectors import CONNECTORS
 from techjobradar.connectors.base import FetchResult
 from techjobradar.connectors.landing import land
@@ -122,6 +123,7 @@ def test_run_fetches_then_loads_and_skips_alerts_without_rules(
         tmp_path / "raw",
         tmp_path / "logs",
         tmp_path / "alerts.yaml",  # not there: alerts are skipped
+        outbox=LocalOutbox(tmp_path / "outbox"),
         throttle=Throttle(interval=0),
         sleep=lambda seconds: None,
     )

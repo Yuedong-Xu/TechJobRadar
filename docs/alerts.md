@@ -63,21 +63,35 @@ A posting is new until it has been sent: it is open, and `ops.alerts_sent` has n
 
 ## Each posting once (CLAUDE.md rule 4)
 
-Each Telegram message is sent in one transaction (`techjobradar/alerts/notify.py`):
+An alert goes out in two halves, joined by an outbox (`techjobradar/alerts/notify.py` and
+`outbox.py`). This is the transactional outbox pattern:
 
 ```
-BEGIN -> INSERT one ops.alerts_sent row per posting in the message -> send -> COMMIT
+queue:   BEGIN -> INSERT one ops.alerts_sent row per posting -> put the messages in the outbox -> COMMIT
+deliver: send each pending message, oldest first -> move it from pending/ to sent/
 ```
 
-- **A send fails:** the transaction rolls back. The postings stay unsent, the run stops
-  with "Needs a look" and exit code 1, and the next run sends them.
+Why two halves: on AWS, the Lambda that reaches the database can't reach the internet, and
+the one that reaches Telegram can't reach the database, without a NAT gateway (PLAN.md §2
+decision 5). Locally, `make alert` runs both halves one after the other, with the outbox in
+`data/outbox/` (gitignored).
+
+- **A send fails:** the message stays in `data/outbox/pending/`, the run stops with "Needs a
+  look" and exit code 1, and the next run sends it first, even if it finds nothing new. Its
+  postings are already recorded, so they are never queued twice.
+- **Queuing fails** (the outbox can't be written): the transaction rolls back. Nothing is
+  recorded, and the next run queues the postings again.
 - **Two runs at once:** the second run's INSERT waits for the first transaction, then fails
-  on the primary key (job_id, channel). It never sends the message a second time.
-- **The one duplicate left:** exactly once is impossible with an outside service. If
-  Telegram accepted a message but its answer was lost, or the process died before COMMIT,
-  the next run sends that message again.
-- **Why not commit first, then send:** that order would lose the alerts whenever Telegram is
-  down. For a job search, a rare duplicate is the smaller harm.
+  on the primary key (job_id, channel), before it puts anything in the outbox.
+- **Message names** are `<run_id>-<part>-<first job_id>`, such as `20261202T150000Z-001-42`.
+  They sort in the order to send. Two runs in the same second share a run id but never a
+  posting, so their names still differ.
+- **The duplicates left:** exactly once is impossible with an outside service. A message is
+  sent again if Telegram accepted it but its answer was lost, if moving it to `sent/` failed,
+  or if COMMIT failed after the put. Every failure ends in a duplicate, never a lost alert.
+  For a job search, a rare duplicate is the smaller harm.
+- **`sent_at`** is when the message was queued, not when Telegram accepted it (migration
+  0005).
 
 ## Messages
 
@@ -102,15 +116,16 @@ BEGIN -> INSERT one ops.alerts_sent row per posting in the message -> send -> CO
 
 | Command | What it does |
 |---|---|
-| `make alert` | Send the new matching postings; JSON log in `data/logs/alert-<run_id>.jsonl` |
+| `make alert` | Queue the new matching postings and send everything in the outbox; JSON log in `data/logs/alert-<run_id>.jsonl` |
 | `make alert-preview` | Print what `make alert` would send; sends and records nothing |
 | `make telegram-chat-id` | Check the token, print your bot's link, and show the chat id of everyone who messaged it lately |
 | `make run` | Fetch, load, then alert. Alerts are skipped if `config/alerts.yaml` doesn't exist |
 
 Exit codes of `make alert`:
 - **0:** done.
-- **1:** a message wasn't sent, for example because Telegram was down or refused the token.
-  Its postings stay unsent, and the next run tries again.
+- **1:** a message wasn't sent, for example because Telegram was down or refused the token,
+  or the new postings couldn't be queued. What wasn't sent stays in the outbox, and the next
+  run tries again.
 - **2:** a Telegram setting is missing, or `config/alerts.yaml` has a mistake. Nothing was
   sent.
 
