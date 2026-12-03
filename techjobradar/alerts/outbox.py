@@ -31,7 +31,11 @@ class Queued:
 
 
 class Outbox(Protocol):
-    """Where queued messages wait. Names sort in the order the messages must be sent."""
+    """Where queued messages wait. Names sort in the order the messages must be sent.
+
+    Every method raises OSError when the outbox can't be reached (FileExistsError, a kind of
+    OSError, for a name already used), so callers handle a folder and S3 the same way.
+    """
 
     def put(self, name: str, message: Message) -> None:
         """Queue a message under a new name; raise if the name is already used."""

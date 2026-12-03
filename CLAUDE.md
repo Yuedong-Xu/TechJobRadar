@@ -24,7 +24,7 @@ TechJobRadar is an hourly pipeline on AWS that tracks job postings from public A
 ## Stack
 
 - **Local environment:** conda env `techjobradar` (Python 3.13). Don't create virtualenvs.
-- **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3
+- **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3, boto3 (on AWS)
 - **App:** FastAPI with psycopg, no ORM (Step 8)
 - **Tests and lint:** pytest, respx, ruff
 - **Database:** PostgreSQL 16 (Docker locally, RDS on AWS)
@@ -48,6 +48,10 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make alert` — queue each open posting that matches `config/alerts.yaml` and wasn't alerted before (recorded in `ops.alerts_sent`, message in `data/outbox/`), then send everything in the outbox to Telegram; exits with 1 if a message couldn't be queued or sent (it is tried again next run). Setup: `docs/alerts.md`
 - `make alert-preview` — print what `make alert` would send; sends and records nothing, and needs no Telegram settings
 - `make telegram-chat-id` — check the bot token, print the bot's link, and show the chat id of everyone who messaged it lately, for `TJR_TELEGRAM_CHAT_ID` in `.env`
+- `make image` — build the arm64 Lambda image locally (`aws/Dockerfile`); free
+- `make lambda-try` — build the image, run it with the Lambda Runtime Interface Emulator and invoke its migrate handler on a throwaway local database
+- `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the four Lambdas at it. Changes AWS
+- `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 

@@ -1,0 +1,283 @@
+"""Prove the Lambda handlers run the pipeline through S3: fetch uploads a run, load loads it
+and queues alerts, notify delivers them; and that the S3 outbox keeps the outbox's promises.
+
+A small in-memory fake stands in for S3 (FakeS3), with only the calls the handlers make, and
+the S3 errors they handle. It can't prove S3 itself behaves as documented; the first runs on
+AWS check that (Step 6.5). respx plays the job board and Telegram.
+"""
+
+import io
+import json
+import tarfile
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+import respx
+from botocore.exceptions import ClientError
+
+from techjobradar.alerts.telegram import Message, TelegramChat
+from techjobradar.aws import handlers
+from techjobradar.aws.s3_outbox import S3Outbox
+from techjobradar.connectors import CONNECTORS
+from techjobradar.discovery.probe import Throttle
+
+BUCKET = "techjobradar-test"
+TOKEN = "123456:SECRET-token"
+OK = {"ok": True, "result": {"message_id": 1}}
+RULES = """\
+roles: [software engineer]
+levels: [intern]
+exclude: []
+places: {canada: false, ontario: true, remote_canada: true, remote_anywhere: false}
+"""
+
+
+def _error(code: str, status: int) -> ClientError:
+    """Return the error boto3 raises when S3 answers with this code and HTTP status."""
+    return ClientError(
+        {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}}, ""
+    )
+
+
+class FakeS3:
+    """An in-memory S3 bucket that answers the calls the handlers and the S3 outbox make."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.broken = False  # True: every call fails, like S3 unreachable
+
+    def _check(self, bucket: str) -> None:
+        if self.broken:
+            raise _error("ServiceUnavailable", 503)
+        assert bucket == BUCKET
+
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, **options: str) -> None:
+        self._check(Bucket)
+        if options.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise _error("PreconditionFailed", 412)
+        self.objects[Key] = Body
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self._check(Bucket)
+        if Key not in self.objects:
+            raise _error("NoSuchKey", 404)
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self._check(Bucket)
+        if Key not in self.objects:
+            raise _error("404", 404)
+        return {}
+
+    def upload_file(self, *, Filename: str, Bucket: str, Key: str) -> None:
+        self._check(Bucket)
+        self.objects[Key] = Path(Filename).read_bytes()
+
+    def download_file(self, *, Bucket: str, Key: str, Filename: str) -> None:
+        self._check(Bucket)
+        if Key not in self.objects:
+            raise _error("404", 404)
+        Path(Filename).write_bytes(self.objects[Key])
+
+    def copy_object(self, *, Bucket: str, Key: str, CopySource: dict[str, str]) -> None:
+        self._check(Bucket)
+        self.objects[Key] = self.objects[CopySource["Key"]]
+
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self._check(Bucket)
+        self.objects.pop(Key, None)
+
+    def get_paginator(self, operation: str) -> "FakeS3":
+        assert operation == "list_objects_v2"
+        return self
+
+    def paginate(self, *, Bucket: str, Prefix: str) -> list[dict[str, Any]]:
+        self._check(Bucket)
+        keys = sorted(key for key in self.objects if key.startswith(Prefix))
+        return [{"Contents": [{"Key": key} for key in keys]}] if keys else [{}]
+
+    def keys(self, prefix: str) -> list[str]:
+        """Return the keys under prefix, sorted. Test helper; not an S3 call."""
+        return sorted(key for key in self.objects if key.startswith(prefix))
+
+
+@pytest.fixture
+def s3() -> FakeS3:
+    """A bucket holding a watchlist with one Greenhouse board, and the alert rules."""
+    bucket = FakeS3()
+    bucket.objects["config/watchlist.yaml"] = (
+        b"companies:\n  - {name: Acme, source: greenhouse, token: acme}\n"
+    )
+    bucket.objects["config/alerts.yaml"] = RULES.encode()
+    return bucket
+
+
+@pytest.fixture
+def board(respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fake Acme board with one intern posting in Toronto and one senior role."""
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    jobs = [
+        {
+            "id": number,
+            "title": title,
+            "location": {"name": "Toronto, ON"},
+            "absolute_url": f"https://job-boards.greenhouse.io/acme/jobs/{number}",
+        }
+        for number, title in ((1, "Software Engineer Intern"), (2, "Senior Software Engineer"))
+    ]
+    url = CONNECTORS["greenhouse"].list_url("acme")
+    respx_mock.get(url).respond(json={"jobs": jobs, "meta": {"total": 2}})
+
+
+def fetch(s3: FakeS3) -> str:
+    """Run the fetch handler without waiting; return the run id."""
+    result = handlers.fetch_run(s3, BUCKET, throttle=Throttle(interval=0), sleep=lambda s: None)
+    return result["run_id"]
+
+
+def open_jobs(db: psycopg.Connection) -> list[tuple[Any, ...]]:
+    return db.execute(
+        "SELECT source_job_id, title, status FROM core.jobs ORDER BY source_job_id"
+    ).fetchall()
+
+
+# The handlers.
+
+
+def test_fetch_uploads_the_run_as_one_tar_then_the_marker(s3: FakeS3, board: None) -> None:
+    run_id = fetch(s3)
+
+    assert s3.keys("raw/") == [f"raw/{run_id}.tar"]
+    with tarfile.open(fileobj=io.BytesIO(s3.objects[f"raw/{run_id}.tar"])) as tar:
+        assert f"./greenhouse/acme/{run_id}.json.gz" in tar.getnames()
+    marker = json.loads(s3.objects[f"runs/{run_id}.json"])
+    assert marker == {"run_id": run_id, "raw_key": f"raw/{run_id}.tar", "fetch_exit_code": 0}
+
+
+def test_load_loads_the_run_and_queues_its_alerts(
+    db: psycopg.Connection, s3: FakeS3, board: None
+) -> None:
+    run_id = fetch(s3)
+    event = {"Records": [{"s3": {"object": {"key": f"runs/{run_id}.json"}}}]}
+
+    result = handlers.load_run(s3, BUCKET, handlers.run_id_from_event(event))
+
+    assert result["exit_code"] == 0
+    assert [status for _, _, status in open_jobs(db)] == ["open", "open"]
+    [item] = s3.keys("outbox/")  # the intern posting only
+    assert item.startswith(f"outbox/{run_id}-001-")
+
+
+def test_loading_a_run_twice_changes_nothing(
+    db: psycopg.Connection, s3: FakeS3, board: None
+) -> None:
+    run_id = fetch(s3)
+    handlers.load_run(s3, BUCKET, run_id)
+    jobs, outbox = open_jobs(db), s3.keys("outbox/")
+
+    assert handlers.load_run(s3, BUCKET, run_id)["exit_code"] == 0  # a repeated S3 event
+
+    assert open_jobs(db) == jobs
+    assert s3.keys("outbox/") == outbox
+
+
+def test_load_skips_alerts_without_rules(
+    db: psycopg.Connection,
+    s3: FakeS3,
+    board: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    del s3.objects["config/alerts.yaml"]
+    run_id = fetch(s3)
+
+    handlers.load_run(s3, BUCKET, run_id)
+
+    assert s3.keys("outbox/") == []
+    assert "Alerts skipped: config/alerts.yaml is not in the bucket." in capsys.readouterr().out
+
+
+def test_notify_delivers_the_outbox_and_moves_what_it_sent(
+    s3: FakeS3, respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    telegram = respx_mock.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage").respond(json=OK)
+    S3Outbox(s3, BUCKET).put("20261202T150000Z-001-1", Message("hello", (1,)))
+
+    result = handlers.notify_run(s3, BUCKET, TelegramChat(TOKEN, "42"), sleep=lambda s: None)
+
+    assert result["exit_code"] == 0
+    assert telegram.call_count == 1
+    assert s3.keys("outbox/") == []
+    assert s3.keys("outbox-sent/") == ["outbox-sent/20261202T150000Z-001-1.json"]
+    finished = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert finished["message"] == "lambda finished"
+    assert "SECRET" not in json.dumps(finished)
+
+
+def test_a_load_can_be_asked_for_by_run_id() -> None:
+    assert handlers.run_id_from_event({"run_id": "20261202T150000Z"}) == "20261202T150000Z"
+
+
+def test_an_event_on_another_prefix_is_refused() -> None:
+    event = {"Records": [{"s3": {"object": {"key": "raw/20261202T150000Z.tar"}}}]}
+    with pytest.raises(ValueError, match="not a run marker"):
+        handlers.run_id_from_event(event)
+
+
+# The S3 outbox keeps the local outbox's promises.
+
+FIRST = Message("first", (1,))
+SECOND = Message("second", (2,))
+
+
+def test_s3_messages_wait_in_order_until_marked_sent(s3: FakeS3) -> None:
+    outbox = S3Outbox(s3, BUCKET)
+    outbox.put("run-002", SECOND)
+    outbox.put("run-001", FIRST)
+
+    assert [(item.name, item.message) for item in outbox.pending()] == [
+        ("run-001", FIRST),
+        ("run-002", SECOND),
+    ]
+    outbox.mark_sent("run-001")
+    assert [item.name for item in outbox.pending()] == ["run-002"]
+
+
+def test_an_s3_name_is_used_once_even_after_sending(s3: FakeS3) -> None:
+    outbox = S3Outbox(s3, BUCKET)
+    outbox.put("run-001", FIRST)
+
+    with pytest.raises(FileExistsError):
+        outbox.put("run-001", SECOND)  # still pending: the conditional PUT refuses it
+    outbox.mark_sent("run-001")
+    with pytest.raises(FileExistsError):
+        outbox.put("run-001", SECOND)  # already sent
+
+
+def test_s3_errors_become_os_errors(s3: FakeS3) -> None:
+    s3.broken = True
+    outbox = S3Outbox(s3, BUCKET)
+
+    for call in (lambda: outbox.put("run-001", FIRST), outbox.pending):
+        with pytest.raises(OSError, match="S3 outbox: could not"):
+            call()
+
+
+def test_an_s3_outage_while_queuing_records_nothing(
+    db: psycopg.Connection, s3: FakeS3, board: None
+) -> None:
+    run_id = fetch(s3)
+    real_put = s3.put_object
+
+    def outbox_down(**arguments: Any) -> None:
+        if arguments["Key"].startswith("outbox/"):
+            raise _error("ServiceUnavailable", 503)
+        real_put(**arguments)
+
+    s3.put_object = outbox_down  # type: ignore[method-assign]
+
+    assert handlers.load_run(s3, BUCKET, run_id)["exit_code"] == 1
+
+    # Rolled back: the postings stay pending, and the next run queues them.
+    assert db.execute("SELECT count(*) FROM ops.alerts_sent").fetchone() == (0,)

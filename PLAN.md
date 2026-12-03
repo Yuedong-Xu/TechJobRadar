@@ -273,10 +273,11 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - Region `ca-central-1` (decided 2026-11-30): about $1 a month more than `us-east-1` for RDS, and the data stays in Canada.
 - Sign-in: root is used only for billing settings, with MFA. Daily work uses the IAM user with MFA, and the CLI signs in with `aws login` (temporary credentials, no long-lived access keys). Done on 2026-11-30, together with a $20 monthly budget.
 - S3 (`raw/` with a 7-day lifecycle rule; `config/` for the watchlists and alert rules).
-- Three Lambdas as container images.
-- EventBridge Scheduler: fetch hourly. Pausing the schedule switches TechJobRadar off without deleting anything.
+- Four Lambdas from one arm64 container image (fetch, load, notify, migrate; `techjobradar/aws/handlers.py`, built 2026-12-02). "migrate" is invoked by hand: RDS isn't reachable from the laptop.
+- Alerts go through a transactional outbox (§2 decision 5): "load" queues to S3 `outbox/`, "notify" delivers. "notify" runs on each new item and hourly, with reserved concurrency 1 so two deliveries never send the same message.
+- EventBridge Scheduler: fetch hourly, and notify hourly to retry failed messages. Pausing the schedule switches TechJobRadar off without deleting anything.
 - RDS PostgreSQL: the smallest instance, single-AZ, not publicly accessible.
-- A `make` target that uploads the watchlists and alert rules from my laptop to S3.
+- `make upload-config` uploads the watchlists and alert rules from my laptop to S3; `make deploy` pushes the image to ECR and updates the functions; `make lambda-try` runs the image locally.
 - SSM Parameter Store for the "notify" Lambda's secrets; encrypted environment variables (or RDS IAM auth) for "load", since SSM isn't reachable from inside the VPC without paid endpoints.
 - CloudWatch metric filters and alarms → SNS email: failed runs, suspicious empties, reconciliation mismatches, and no successful run in 3 hours.
 - Docs: README (architecture, what's real, how to switch it off), `docs/runbook.md`, `docs/data-dictionary.md`.
@@ -383,7 +384,7 @@ techjobradar/
 │   └── cli.py
 ├── sql/                         # numbered migrations, including the mart views (Step 8)
 ├── design/                      # Figma wireframe exports (Step 8)
-├── aws/                         # Lambda handlers and Dockerfiles (Step 6)
+├── aws/                         # Dockerfile, deploy and local-try scripts (Step 6); handlers in techjobradar/aws/
 ├── backend/                     # FastAPI (Step 8)
 ├── frontend/                    # React (Step 8)
 ├── tests/fixtures/              # saved API responses

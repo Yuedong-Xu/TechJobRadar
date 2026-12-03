@@ -25,6 +25,7 @@ from techjobradar.alerts.outbox import LocalOutbox, Outbox, Queued
 from techjobradar.alerts.rules import Matcher
 from techjobradar.alerts.telegram import (
     SECONDS_BETWEEN_MESSAGES,
+    Message,
     TelegramChat,
     TelegramError,
     bot_token,
@@ -272,11 +273,13 @@ def run_fetch(
     *,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    run_id: str | None = None,
 ) -> int:
     """Fetch every watched board once, save the raw responses, and return 1 if any needs a look.
 
     The boards are those in the watchlist plus those in watchlist.auto.yaml next to it, if
     there is one. A board needs a look when its fetch failed or the board no longer exists.
+    run_id defaults to a new one; the "fetch" Lambda passes its own, to name the run's files.
     """
     boards, problems = load_watchlist(watchlist_path)
     auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
@@ -290,7 +293,7 @@ def run_fetch(
     for problem in problems:
         print(f"skipped a watchlist entry ({problem.where}): {problem.reason}", file=sys.stderr)
     throttle = throttle or Throttle()
-    run_id = new_run_id()
+    run_id = run_id or new_run_id()
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"fetch-{run_id}.jsonl"
 
@@ -449,19 +452,12 @@ def run_alert(
     matcher = Matcher.from_rules(load_alert_rules(alerts_path))  # a mistake stops the run here
     chat = None if preview else TelegramChat.from_env()  # and so does a missing setting
     with connect(autocommit=True) as conn:
-        pending = pending_jobs(conn)
-        messages = build_messages([job for job in pending if matcher.matches(job)])
-        unplaced = sum(1 for job in pending if job.in_canada is None)
-        if unplaced:
-            print(
-                f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
-                " columns existed, until a load sees them again."
-            )
-        postings = sum(len(message.job_ids) for message in messages)
         if chat is None:
+            messages = _new_messages(conn, matcher)
             if not messages:
                 print("Alerts: no new matching postings.")
                 return 0
+            postings = sum(len(message.job_ids) for message in messages)
             print("\n\n".join(message.text for message in messages))
             print(
                 f"\nPreview: {postings} postings in {len(messages)} messages."
@@ -473,33 +469,59 @@ def run_alert(
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / f"alert-{run_id}.jsonl"
         with log_path.open("w", encoding="utf-8") as log_file, json_logging(run_id, log_file):
-            if not messages:
-                print("Alerts: no new matching postings.")
-            else:
-                try:
-                    queue_and_record(
-                        conn, outbox, messages, run_id=run_id, queued_at=datetime.now(UTC)
-                    )
-                except (psycopg.Error, OSError) as error:
-                    logger.error("alerts not queued", extra={"error": str(error)})
-                    print(
-                        f"Needs a look: the new postings weren't queued ({error})."
-                        " Nothing was recorded; the next run tries again."
-                    )
-                    return 1
-                logger.info(
-                    "alerts queued", extra={"messages": len(messages), "postings": postings}
-                )
-                print(f"Alerts: queued {postings} new postings in {len(messages)} messages.")
-            code = _deliver_messages(outbox, chat, sleep)
+            code = queue_new_alerts(conn, matcher, outbox, run_id=run_id)
+            if code == 0:
+                code = deliver_alerts(outbox, chat, sleep)
         print(f"JSON log: {os.path.relpath(log_path)}")
         return code
 
 
-def _deliver_messages(outbox: Outbox, chat: TelegramChat, sleep: Callable[[float], None]) -> int:
+def _new_messages(conn: psycopg.Connection, matcher: Matcher) -> list[Message]:
+    """Return the messages announcing every new matching posting, newest posted first."""
+    pending = pending_jobs(conn)
+    unplaced = sum(1 for job in pending if job.in_canada is None)
+    if unplaced:
+        print(
+            f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
+            " columns existed, until a load sees them again."
+        )
+    return build_messages([job for job in pending if matcher.matches(job)])
+
+
+def queue_new_alerts(
+    conn: psycopg.Connection, matcher: Matcher, outbox: Outbox, *, run_id: str
+) -> int:
+    """Queue the new matching postings: record them and put their messages in the outbox.
+
+    The first half of an alert (alerts/notify.py). Needs the database, not Telegram, so the
+    "load" Lambda runs it inside the VPC. Returns 1 if they couldn't be queued; nothing is
+    recorded then, and the next run tries again.
+    """
+    messages = _new_messages(conn, matcher)
+    if not messages:
+        print("Alerts: no new matching postings.")
+        return 0
+    postings = sum(len(message.job_ids) for message in messages)
+    try:
+        queue_and_record(conn, outbox, messages, run_id=run_id, queued_at=datetime.now(UTC))
+    except (psycopg.Error, OSError) as error:
+        logger.error("alerts not queued", extra={"error": str(error)})
+        print(
+            f"Needs a look: the new postings weren't queued ({error})."
+            " Nothing was recorded; the next run tries again."
+        )
+        return 1
+    logger.info("alerts queued", extra={"messages": len(messages), "postings": postings})
+    print(f"Alerts: queued {postings} new postings in {len(messages)} messages.")
+    return 0
+
+
+def deliver_alerts(outbox: Outbox, chat: TelegramChat, sleep: Callable[[float], None]) -> int:
     """Send every message pending in the outbox, oldest first; stop at the first failure.
 
-    Messages sent are marked sent. The one that failed, and those after it, stay pending.
+    The second half of an alert (alerts/notify.py). Needs Telegram, not the database, so the
+    "notify" Lambda runs it outside the VPC. Messages sent are marked sent. Returns 1 if one
+    wasn't; it stays pending with those after it.
     """
     total = len(outbox.pending())
     if not total:
