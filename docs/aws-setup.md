@@ -85,3 +85,44 @@ Checked locally:
   migrations applied; the database is dropped afterwards.
 - `tests/test_aws.py` runs fetch → load → notify against an in-memory fake S3. A fake can't
   prove S3 behaves as documented; the first invocations on AWS check that (6.5).
+
+## 3. S3 bucket (done 2026-12-03)
+
+S3 → Create bucket, in `ca-central-1`. The bucket is where the Lambdas hand work to each other.
+
+| Setting | Value | Why |
+|---|---|---|
+| Name | `techjobradar-…`, kept in `.env` as `TJR_BUCKET` | Bucket names are global across all AWS accounts; no personal details in it |
+| Object Ownership | ACLs disabled (`BucketOwnerEnforced`) | Every object belongs to the account; access is managed by IAM policies only |
+| Block Public Access | all four on | The watchlists show where I'm applying. Even a wrong policy added later can't make the bucket public |
+| Versioning | disabled | The outbox copies and deletes on every send; old versions would pile up and be billed. Raw data is kept for 7 days anyway |
+| Default encryption | SSE-S3 (AES256) | Free. SSE-KMS adds a charge per request |
+| Object Lock | disabled | It would stop the outbox and the lifecycle rules from deleting |
+| Tag | `project=techjobradar` | To find the project's cost in Cost Explorer |
+
+Prefixes (S3 has no folders; a prefix appears with its first object):
+
+| Prefix | Holds | Written by → read by | Lifecycle rule |
+|---|---|---|---|
+| `config/` | watchlists, alert rules | `make upload-config` → fetch, load | none: needed every hour |
+| `raw/` | one tar per run, about 51 MB | fetch → load | `expire-raw`: 7 days; incomplete multipart uploads aborted after 1 day |
+| `runs/` | one marker per run, triggers load | fetch → load | `expire-runs`: 7 days |
+| `outbox/` | alerts waiting to be sent | load → notify | none: a pending alert must never expire unsent |
+| `outbox-sent/` | alerts sent | notify | `expire-outbox-sent`: 30 days |
+
+- **Why 7 days of raw data:** the database keeps each posting's current state (PLAN.md §2
+  decision 3), so a raw run is only useful for debugging and reloading a recent run. Storage
+  stays at about 8.6 GB (about $0.2 a month) instead of growing about 37 GB a month.
+- **After 7 days a raw run is gone for good:** there is no versioning, and the laptop no
+  longer receives runs. Download one within 7 days with
+  `aws s3 cp s3://$TJR_BUCKET/raw/<run_id>.tar .`
+- **Incomplete multipart uploads:** boto3 uploads the tar in parts. Parts of a failed upload
+  don't show in the object list, but are billed until aborted.
+- Prefixes in the rules end with `/`, so `raw/` doesn't also match a prefix such as `rawdata/`.
+
+Config uploaded with `make upload-config` (needs `TJR_BUCKET` in `.env`).
+Run it again after every `make discover` or change to `config/alerts.yaml`.
+
+Checked with read-only commands: `aws s3api get-public-access-block`, `get-bucket-versioning`,
+`get-bucket-encryption`, `get-bucket-ownership-controls`, `get-bucket-tagging` and
+`get-bucket-lifecycle-configuration`, all with `--bucket $TJR_BUCKET`.
