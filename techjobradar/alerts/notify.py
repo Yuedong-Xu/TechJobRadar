@@ -24,6 +24,7 @@ from datetime import datetime
 import psycopg
 from psycopg.rows import class_row
 
+from techjobradar.alerts.outbox import Outbox, Queued, item_name
 from techjobradar.alerts.rules import OpenJob
 from techjobradar.alerts.telegram import Message
 
@@ -72,3 +73,51 @@ def send_and_record(
         with conn.cursor() as cursor:
             cursor.executemany(RECORD_SENT, rows)
         send(message.text)
+
+
+def queue_and_record(
+    conn: psycopg.Connection,
+    outbox: Outbox,
+    messages: list[Message],
+    *,
+    run_id: str,
+    queued_at: datetime,
+    channel: str = CHANNEL,
+) -> None:
+    """Record every message's postings and put the messages in the outbox, in one transaction.
+
+    The order inside the transaction matters:
+
+        BEGIN -> INSERT every row -> put every message in the outbox -> COMMIT
+
+    - All INSERTs come first, so a run that clashes with another one queuing the same postings
+      fails on the primary key before it has put anything in the outbox.
+    - The messages are put before COMMIT. If a put fails, the rows roll back and the postings
+      stay pending for the next run. If COMMIT fails after the puts, the messages are delivered
+      anyway and the next run queues those postings again: a duplicate, never a lost alert.
+
+    conn must be in autocommit mode, so transaction() is a real transaction. The messages are
+    named <run_id>-001, -002 and so on, so they are delivered in order.
+    """
+    rows = [(job_id, channel, queued_at) for message in messages for job_id in message.job_ids]
+    with conn.transaction():
+        with conn.cursor() as cursor:
+            cursor.executemany(RECORD_SENT, rows)
+        for part, message in enumerate(messages, start=1):
+            outbox.put(item_name(run_id, part), message)
+
+
+def deliver(outbox: Outbox, send: Callable[[Queued], None]) -> int:
+    """Send every pending message in name order, marking each sent once send returns.
+
+    Stops at the first message send raises on, and the error goes to the caller: that message
+    and the ones after it stay pending for the next delivery, so they still go out in order.
+    Returns how many messages were sent. Needs no database, so it can run where only the
+    internet is reachable.
+    """
+    sent = 0
+    for item in outbox.pending():
+        send(item)
+        outbox.mark_sent(item.name)  # if this fails, the message is sent again: a duplicate
+        sent += 1
+    return sent
