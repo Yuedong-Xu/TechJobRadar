@@ -51,6 +51,12 @@ create load 1024 300 yes "TJR_BUCKET=$TJR_BUCKET"
 create notify 256 120 no \
     "TJR_BUCKET=$TJR_BUCKET,TJR_TELEGRAM_CHAT_ID=$TJR_TELEGRAM_CHAT_ID,TJR_TELEGRAM_TOKEN_PARAMETER=$TOKEN_PARAMETER"
 
+# Scheduler invokes fetch asynchronously, and Lambda retries a failed asynchronous invocation
+# twice by default: a crash would fetch every board up to three times in an hour. Rule 5
+# allows once an hour, so fetch is never retried; the next hour runs anyway.
+aws lambda put-function-event-invoke-config --region "$REGION" --function-name techjobradar-fetch \
+    --maximum-retry-attempts 0 --maximum-event-age-in-seconds 3600 >/dev/null
+
 # Lambda creates a log group on the first invocation, kept forever. Create them now with
 # a retention period, so old logs don't pile up and get billed.
 for name in fetch load notify migrate; do

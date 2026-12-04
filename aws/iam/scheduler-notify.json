@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeNotify",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:ca-central-1:ACCOUNT:function:techjobradar-notify",
+        "arn:aws:lambda:ca-central-1:ACCOUNT:function:techjobradar-notify:*"
+      ]
+    }
+  ]
+}

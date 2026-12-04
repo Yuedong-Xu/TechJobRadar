@@ -295,3 +295,33 @@ on a schedule instead of on each `outbox/` item (§2).
 
 RDS started empty, so the first run alerted every posting that matched (the laptop had sent 32).
 Later runs alert only new ones.
+
+## 6. Triggers: Scheduler and the S3 event (done 2026-12-04)
+
+```
+:00  Scheduler tjr-fetch-hourly ──> fetch ──> raw/<run_id>.tar, then runs/<run_id>.json
+                                                        │ S3 event tjr-runs-to-load
+                                                        v
+                                                       load ──> RDS, outbox/
+:15  Scheduler tjr-notify-hourly ─> notify ──> Telegram, outbox-sent/
+```
+
+| Trigger | Settings | Why |
+|---|---|---|
+| `tjr-fetch-hourly` (console) | `cron(0 * * * ? *)`, UTC, flexible window off; target fetch, payload `{}`; retries 2 within 30 minutes; role created by the console | Cron, not rate: a rate counts from creation, so notify couldn't be placed after fetch. UTC like the run ids. Scheduler's retries cover failed deliveries to Lambda (throttling), not a failed fetch; its default (185 attempts over 24 hours) would collide with later runs |
+| `tjr-runs-to-load` (S3 → Properties → Event notifications) | prefix `runs/`, suffix `.json`, event `s3:ObjectCreated:Put`; target load | load starts as soon as fetch finishes, whatever fetch took. The marker is written after the tar, so load never sees a half-uploaded run. S3 added a resource-based policy to load allowing only this bucket in this account to invoke it |
+| `tjr-notify-hourly` (CLI) | `cron(15 * * * ? *)`, UTC; target notify; role `tjr-scheduler-notify-role` | Fetch takes about 6 minutes and load about 20 seconds, so the outbox is filled by :15. See §2 for why not an S3 event |
+
+`tjr-scheduler-notify-role` comes from `aws/iam/scheduler-trust.json` (only EventBridge
+Scheduler, only for schedules in this account: `aws:SourceAccount` guards against the
+confused-deputy problem) and `aws/iam/scheduler-notify.json` (invoke notify, nothing else),
+with `ACCOUNT` replaced by the account id.
+
+**fetch is never retried by Lambda.** Lambda retries a failed asynchronous invocation twice
+by default, so a crash would fetch every board three times in an hour, against CLAUDE.md
+rule 5. `put-function-event-invoke-config --maximum-retry-attempts 0` on fetch (also in
+`make create-functions`). load keeps the two retries: it is idempotent, and a retry helps
+when the database is briefly unreachable.
+
+**Switching TechJobRadar off:** disable both schedules (Scheduler → the schedule → Disable).
+Nothing is deleted; RDS keeps running and billing until it is stopped or deleted.
