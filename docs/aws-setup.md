@@ -363,3 +363,9 @@ whole set can be rebuilt. Every alarm emails both when it fires and when it reco
 --payload '{"run_id": "does-not-exist"}'` fails on S3 404 before touching the database. The
 ALARM email for `tjr-lambda-errors` arrived within a minute. An alarm also emails on its
 first move from INSUFFICIENT_DATA to OK, so one OK email can arrive before any failure. (The 404, not 403, also confirms load's `s3:ListBucket`.)
+
+**First unattended run (2026-12-04, 22:00 UTC).** Scheduler started fetch at 22:00:23
+(411 boards, none needing a look, 352 s, 485 of 768 MB); the `runs/` marker at 22:06 started
+load (42 new postings, 39,959 open, 1 queued for an alert, 17 s); Scheduler started notify at
+22:15, which sent it to Telegram (2.5 s). `tjr-no-load-3h` returned to OK at 22:07, and
+`tjr-lambda-errors` 15 minutes after the forced failure.

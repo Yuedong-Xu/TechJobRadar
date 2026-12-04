@@ -24,6 +24,12 @@ summary ("Done. Boards fetched …", "Needs a look: …") is in the same log.
 Each alarm emails `tjr-alarms` when it fires and again when it recovers. A recovery email
 alone needs nothing.
 
+- **A new alarm emails once on its own:** its first move from INSUFFICIENT_DATA to OK (or,
+  for `tjr-no-load-3h`, to ALARM before any load has been counted).
+- **Recovery can lag.** With no new data, CloudWatch evaluates using the most recent periods
+  that have data, so a single error keeps the alarm in ALARM for a while after it. Check the
+  logs to see whether the problem is still happening, rather than waiting for the OK email.
+
 ### tjr-lambda-errors: a Lambda crashed or timed out
 
 **Means:** an invocation raised an exception, ran out of time or memory. Expected problems
