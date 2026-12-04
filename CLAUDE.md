@@ -52,6 +52,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make lambda-try` — build the image, run it with the Lambda Runtime Interface Emulator and invoke its migrate handler on a throwaway local database
 - `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the four Lambdas at it. Changes AWS
 - `make create-functions` — create the fetch, load and notify Lambdas once (migrate is created by hand), with log retention; skips functions that exist. Changes AWS
+- `make create-alarms` — create the log metric filters and the four CloudWatch alarms that email the SNS topic `tjr-alarms`; safe to run again. Changes AWS
 - `make database-url` — set `DATABASE_URL` on the load and migrate Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
 - `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data

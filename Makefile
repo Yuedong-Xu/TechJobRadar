@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions database-url upload-config
+.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -81,6 +81,10 @@ deploy:
 # Create the fetch, load and notify Lambdas once, like migrate, with settings from .env. Changes AWS.
 create-functions:
 	aws/create-functions.sh
+
+# Create the log metric filters and the CloudWatch alarms that email tjr-alarms. Changes AWS.
+create-alarms:
+	aws/create-alarms.sh
 
 # Set DATABASE_URL on load and migrate from the RDS endpoint and the password in SSM. Changes AWS.
 database-url:

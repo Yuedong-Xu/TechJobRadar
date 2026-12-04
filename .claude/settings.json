@@ -64,6 +64,8 @@
       "Bash(make deploy*)",
       "Bash(make database-url*)",
       "Bash(make create-functions*)",
+      "Bash(make create-alarms*)",
+      "Bash(aws/create-alarms.sh*)",
       "Bash(aws/create-functions.sh*)",
       "Bash(aws/set-database-url.sh*)",
       "Bash(make upload-config*)"

@@ -325,3 +325,41 @@ when the database is briefly unreachable.
 
 **Switching TechJobRadar off:** disable both schedules (Scheduler → the schedule → Disable).
 Nothing is deleted; RDS keeps running and billing until it is stopped or deleted.
+
+## 7. Alarms (done 2026-12-04)
+
+```
+Lambda logs ── metric filters ──> TechJobRadar/* metrics ─┐
+AWS/Lambda Errors ───────────────────────────────────────┴─> alarms ──> SNS tjr-alarms ──> email
+```
+
+**SNS topic `tjr-alarms`** (console): Standard (FIFO can't send email), display name
+`TechJobRadar`, no encryption (an alarm message holds no secret, and an encrypted topic needs
+a KMS key policy that lets CloudWatch publish), one email subscription. The subscription only
+receives mail after the confirmation link in AWS's first email is clicked.
+
+**Alarms.** `tjr-lambda-errors` was made in the console; the metric filters and the other
+three by `make create-alarms` (`aws/create-alarms.sh`), which also holds the first one so the
+whole set can be rebuilt. Every alarm emails both when it fires and when it recovers.
+
+| Alarm | Metric | Fires when | Missing data |
+|---|---|---|---|
+| `tjr-lambda-errors` | `AWS/Lambda` `Errors`, all functions | ≥ 1 in 5 minutes: a crash, timeout or out-of-memory | not breaching: no run, no error |
+| `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in 5 minutes: a board failed, or an alert wasn't queued or sent | not breaching |
+| `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in 5 minutes | not breaching |
+| `tjr-no-load-3h` | `LoadsSucceeded`: load's `"lambda finished"` with `exit_code` 0 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
+
+- The last alarm is the one that catches silence: a disabled schedule, or a fetch that never
+  started, produces no error to count.
+- The filter patterns were checked with `aws logs test-metric-filter` against real log lines
+  and edited copies, before the filters were created. JSON patterns skip non-JSON lines, so
+  Lambda's own text copy of each log line is never counted twice.
+- Costs nothing: CloudWatch includes 10 alarms and 10 custom metrics a month (4 and 3 used);
+  SNS includes 1,000 emails.
+- **Rejected for now: a reconciliation alarm** (open postings stored ≠ the count the API
+  returned). Nothing computes that count yet; decide after the 3-day unattended run.
+
+**Forced failure (2026-12-04).** `aws lambda invoke --function-name techjobradar-load
+--payload '{"run_id": "does-not-exist"}'` fails on S3 404 before touching the database. The
+ALARM email for `tjr-lambda-errors` arrived within a minute. An alarm also emails on its
+first move from INSUFFICIENT_DATA to OK, so one OK email can arrive before any failure. (The 404, not 403, also confirms load's `s3:ListBucket`.)
