@@ -49,7 +49,7 @@ One container image serves four functions. Each function sets the image's CMD to
 |---|---|---|---|---|
 | `techjobradar-fetch` | `techjobradar.aws.handlers.fetch` | outside the VPC | Scheduler, hourly | `config/` → fetch → `raw/<run_id>.tar`, then `runs/<run_id>.json` |
 | `techjobradar-load` | `techjobradar.aws.handlers.load` | in the VPC | S3 event on `runs/` | load the run into RDS, queue alerts to `outbox/` |
-| `techjobradar-notify` | `techjobradar.aws.handlers.notify` | outside the VPC | S3 event on `outbox/`, and hourly | send `outbox/` to Telegram, move to `outbox-sent/` |
+| `techjobradar-notify` | `techjobradar.aws.handlers.notify` | outside the VPC | Scheduler, 15 minutes past each hour | send `outbox/` to Telegram, move to `outbox-sent/` |
 | `techjobradar-migrate` | `techjobradar.aws.handlers.migrate` | in the VPC | by hand | apply `sql/migrations` to RDS |
 
 Environment variables:
@@ -60,14 +60,15 @@ Environment variables:
   the bot token): notify.
 
 Settings to remember when the functions are created (6.5):
-- **notify: reserved concurrency 1.** Two items queued at once fire two S3 events. Two
-  deliveries running together would both read the same pending message and send it twice.
-  With a limit of 1, the second event waits; Lambda retries throttled asynchronous events.
-- **notify also runs hourly** (6.6). An S3 event fires only for a new item, so a message whose
-  send failed would otherwise wait until something new is queued.
+- **notify runs on a schedule only**, at 15 minutes past each hour (6.6), after fetch and
+  load. Only one delivery runs at a time, so two can never send the same pending message, and a
+  message whose send failed is retried the next hour. The first plan, an S3 event on each new
+  `outbox/` item with reserved concurrency 1, doesn't work on a new account: it allows only 10
+  concurrent executions in all, and AWS keeps at least 10 unreserved.
 - **Timeouts:** fetch 15 minutes (a full run takes about 6), load 5 minutes, notify 2, migrate 1.
-- **Memory:** 512 MB for fetch, which mostly waits on the network: 6 minutes × 720 runs is
-  about 130,000 GB-seconds a month, inside Lambda's 400,000 free (about $1.70 without it).
+- **Memory:** 768 MB for fetch, which mostly waits on the network. The first run on AWS used
+  483 of 512 MB, too close; at 768 MB, 6 minutes × 720 runs is about 195,000 GB-seconds a
+  month, inside Lambda's 400,000 free.
   1024 MB for load, which runs about 10 seconds (CPU scales with memory). 256 MB for notify
   and migrate.
 
@@ -201,7 +202,7 @@ Both are SecureString (encrypted with the free `alias/aws/ssm` key), Standard ti
 Checked with read-only commands: `aws rds describe-db-instances --db-instance-identifier
 techjobradar` and `aws ssm describe-parameters` (names and types only, nothing decrypted).
 
-## 5. ECR, IAM roles and the Lambdas (in progress, 2026-12-04)
+## 5. ECR, IAM roles and the Lambdas (done 2026-12-04)
 
 ### ECR repository `techjobradar`
 
@@ -229,6 +230,23 @@ IAM → Roles → Create role → AWS service → Lambda. The trust policy lets 
 | Role | Policies | Why |
 |---|---|---|
 | `tjr-migrate-role` | `AWSLambdaVPCAccessExecutionRole` | Network interfaces in the VPC, and CloudWatch Logs. Nothing else: migrate reads only the SQL in its image |
+| `tjr-fetch-role` | `AWSLambdaBasicExecutionRole`, inline `aws/iam/fetch.json` | Logs; read `config/`; write `raw/` and `runs/` |
+| `tjr-load-role` | `AWSLambdaVPCAccessExecutionRole`, inline `aws/iam/load.json` | VPC and logs; read `config/`, `raw/`, `outbox-sent/`; write `outbox/` |
+| `tjr-notify-role` | `AWSLambdaBasicExecutionRole`, inline `aws/iam/notify.json` | Logs; list, read and delete `outbox/`; write `outbox-sent/`; read the one SSM parameter holding the bot token |
+
+migrate's role was made in the console. The other three were made with the CLI from the files
+in `aws/iam/` (`BUCKET` replaced by the bucket name): `aws iam create-role` with
+`lambda-trust.json`, `attach-role-policy`, then `put-role-policy`.
+
+- **Why fetch and load may list the bucket.** Without `s3:ListBucket`, S3 answers a read of a
+  missing key with 403 Access Denied instead of 404, so as not to reveal which keys exist. The
+  code relies on "missing": load skips alerts when `config/alerts.yaml` isn't there, and the
+  outbox checks whether a message was already sent. notify never needs that, so it may list
+  `outbox/` only.
+- **No KMS permission for the token.** The `aws/ssm` key is AWS managed; its key policy lets
+  principals in the account decrypt through SSM. Confirmed by notify's first run.
+- Each role writes one kind of thing, so a compromised fetch (it handles data from the
+  internet) can't read the bot token or touch the outbox.
 
 ### Lambda `techjobradar-migrate`
 
@@ -248,3 +266,32 @@ other variables, and hides the CLI's response, which echoes every variable.
 First invocation (`aws lambda invoke --function-name techjobradar-migrate`): all five
 migrations applied, 0.4 s of work after a 5.9 s cold start (pulling the image, starting
 Python), 109 of 256 MB used. A second invocation applied nothing.
+
+### fetch, load and notify
+
+Made like migrate, by `make create-functions` (`aws/create-functions.sh`), once. It takes the
+image and the VPC settings from migrate and the bucket, contact email and chat id from `.env`,
+and creates the log groups with 14 days of retention (Lambda would otherwise create them on
+first use and keep logs forever). Then `make database-url` sets `DATABASE_URL` on load.
+
+| Function | Memory | Timeout | Network | Environment |
+|---|---|---|---|---|
+| fetch | 768 MB | 15 min | outside the VPC | `TJR_BUCKET`, `TJR_CONTACT_EMAIL` |
+| load | 1024 MB | 5 min | VPC, `tjr-lambda-db` | `TJR_BUCKET`, `DATABASE_URL` |
+| notify | 256 MB | 2 min | outside the VPC | `TJR_BUCKET`, `TJR_TELEGRAM_CHAT_ID`, `TJR_TELEGRAM_TOKEN_PARAMETER` |
+
+**Account limit.** A new account allows 10 concurrent Lambda executions (1,000 is the usual
+default), and AWS keeps at least 10 unreserved, so no function can have reserved concurrency.
+Ten is enough: one fetch, one load and one notify at most run at a time. notify therefore runs
+on a schedule instead of on each `outbox/` item (§2).
+
+### First run by hand (2026-12-04)
+
+| Step | Invocation | Result |
+|---|---|---|
+| fetch | `aws lambda invoke --function-name techjobradar-fetch` | 411 boards fetched, none failed; 51.8 MB `raw/<run_id>.tar` and `runs/<run_id>.json`. 351 s, 483 of 512 MB, so fetch now has 768 MB |
+| load | the same, with payload `{"run_id": "<run_id>"}` | 411 files, 39,917 open postings, none needing a look; 30 postings queued in 2 messages. 19 s, 507 of 1024 MB |
+| notify | the same, with `{}` | both messages sent to Telegram and moved to `outbox-sent/` |
+
+RDS started empty, so the first run alerted every posting that matched (the laptop had sent 32).
+Later runs alert only new ones.

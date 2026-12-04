@@ -117,7 +117,7 @@ Laptop:  discovery (when I add seeds) -> upload watchlists to S3 config/
 
 **Open for Step 6's plan.** Both are checked against the AWS docs before building:
 - ~~"notify" needs both the database and the internet.~~ Solved by the outbox (decision 5): "load" queues to S3, "notify" delivers without the database.
-- "notify" runs on each new `outbox/` item. A failed message must also be retried when no new item arrives, so "notify" runs on the hourly schedule too (Step 6.2).
+- ~~"notify" runs on each new `outbox/` item, with reserved concurrency 1.~~ A new account allows only 10 concurrent Lambda executions and none can be reserved, so "notify" runs only on a schedule, at 15 minutes past each hour, after fetch (about 6 minutes) and load (about 20 seconds). One schedule means one delivery at a time, and a failed message is retried the next hour (decided 2026-12-04).
 - A full fetch of 411 boards must fit in Lambda's 15-minute limit; if it doesn't, split the run by source.
 
 ### Design decisions
@@ -274,8 +274,8 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - Sign-in: root is used only for billing settings, with MFA. Daily work uses the IAM user with MFA, and the CLI signs in with `aws login` (temporary credentials, no long-lived access keys). Done on 2026-11-30, together with a $20 monthly budget.
 - S3 (`raw/` with a 7-day lifecycle rule; `config/` for the watchlists and alert rules).
 - Four Lambdas from one arm64 container image (fetch, load, notify, migrate; `techjobradar/aws/handlers.py`, built 2026-12-02). "migrate" is invoked by hand: RDS isn't reachable from the laptop.
-- Alerts go through a transactional outbox (§2 decision 5): "load" queues to S3 `outbox/`, "notify" delivers. "notify" runs on each new item and hourly, with reserved concurrency 1 so two deliveries never send the same message.
-- EventBridge Scheduler: fetch hourly, and notify hourly to retry failed messages. Pausing the schedule switches TechJobRadar off without deleting anything.
+- Alerts go through a transactional outbox (§2 decision 5): "load" queues to S3 `outbox/`, "notify" delivers. "notify" runs hourly at :15, so two deliveries never run at once (§2).
+- EventBridge Scheduler: fetch hourly, notify at 15 minutes past each hour. Pausing the schedule switches TechJobRadar off without deleting anything.
 - RDS PostgreSQL: the smallest instance, single-AZ, not publicly accessible.
 - `make upload-config` uploads the watchlists and alert rules from my laptop to S3; `make deploy` pushes the image to ECR and updates the functions; `make lambda-try` runs the image locally.
 - SSM Parameter Store for the "notify" Lambda's secrets; encrypted environment variables (or RDS IAM auth) for "load", since SSM isn't reachable from inside the VPC without paid endpoints.

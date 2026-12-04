@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy database-url upload-config
+.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -77,6 +77,10 @@ lambda-try: image
 # Push the image to ECR and point the four Lambdas at it. Changes AWS.
 deploy:
 	aws/deploy.sh
+
+# Create the fetch, load and notify Lambdas once, like migrate, with settings from .env. Changes AWS.
+create-functions:
+	aws/create-functions.sh
 
 # Set DATABASE_URL on load and migrate from the RDS endpoint and the password in SSM. Changes AWS.
 database-url:

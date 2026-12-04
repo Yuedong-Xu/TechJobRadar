@@ -5,7 +5,7 @@ so the pipeline behaves the same on a laptop and on AWS:
 
     fetch   (hourly, outside the VPC): config/ -> run_fetch -> raw/<run_id>.tar, runs/<run_id>.json
     load    (on runs/, in the VPC):    raw/<run_id>.tar -> run_load -> RDS; queue alerts -> outbox/
-    notify  (on outbox/ and hourly, outside the VPC): outbox/ -> Telegram -> outbox-sent/
+    notify  (hourly at :15, outside the VPC): outbox/ -> Telegram -> outbox-sent/
     migrate (by hand, in the VPC):     sql/migrations -> RDS
 
 - Every invocation works in a fresh temporary folder: Lambda can reuse /tmp between
