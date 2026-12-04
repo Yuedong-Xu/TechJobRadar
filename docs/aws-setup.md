@@ -126,3 +126,77 @@ Run it again after every `make discover` or change to `config/alerts.yaml`.
 Checked with read-only commands: `aws s3api get-public-access-block`, `get-bucket-versioning`,
 `get-bucket-encryption`, `get-bucket-ownership-controls`, `get-bucket-tagging` and
 `get-bucket-lifecycle-configuration`, all with `--bucket $TJR_BUCKET`.
+
+## 4. Network, RDS and secrets (done 2026-12-04)
+
+### Network: the default VPC, no NAT
+
+RDS lives in the default VPC (`172.31.0.0/16`, three subnets in three Availability Zones),
+with no public IP. Lambdas that need the database (load, migrate) run in the same VPC; the
+others (fetch, notify) run outside it, where they have the internet. Nothing in the VPC
+reaches the internet, so there is no NAT gateway (PLAN.md §2 decision 4).
+
+| Resource | Settings | Why |
+|---|---|---|
+| Security group `tjr-lambda-db` | no inbound rules; all outbound | Attached to load and migrate. It is the identity that `tjr-rds` lets in |
+| Security group `tjr-rds` | inbound TCP 5432 from `tjr-lambda-db` only | Access is granted to a group, not an IP range: a Lambda's IP changes, its group doesn't. Security groups are stateful, so replies need no rule |
+| S3 gateway endpoint | `com.amazonaws.ca-central-1.s3`, type Gateway, on the main route table | Free. Lets load reach S3 (`raw/`, `config/`, `outbox/`) from inside the VPC. An interface endpoint would cost about $7–8 a month each |
+
+### RDS: `techjobradar`
+
+RDS → Create database → **Full configuration** (Easy create picks defaults that can't all be
+changed later).
+
+| Setting | Value | Why |
+|---|---|---|
+| Engine | PostgreSQL 16.16 | Same major version as local Docker and the tests. Not Aurora: its smallest setup costs several times more |
+| Template / deployment | Free tier, Single-AZ | Multi-AZ adds one or two standby instances and doubles the bill or more. A missed hour is filled by the next run |
+| Extended Support | off | Paid, and only charged past a major version's end of standard support |
+| Class | `db.t4g.micro` (Graviton, 2 vCPU, 1 GiB) | Smallest class; the database is written about 10 seconds an hour |
+| Storage | 20 GiB gp3, autoscaling **off** | Minimum size; the data is a few hundred MB. gp3 has a 3,000 IOPS baseline at any size; gp2 scales with size. Autoscaled storage can't shrink, so a runaway write should fill the disk and alarm, not grow the bill |
+| Master user | `tjr_admin`, self-managed password | Not the default `postgres`. Secrets Manager costs $0.40 a secret a month; SSM is free |
+| Initial database | `techjobradar` | Without it RDS creates no database. It can't be set later |
+| Public access | **No** | No public IP: only resources in the VPC can reach it |
+| Security group | `tjr-rds` only (`default` removed) | The default group allows all traffic from its own members |
+| Encryption | on, `aws/rds` key | Free. It can't be turned on after creation |
+| Backups | 1 day, point-in-time restore | The Free plan refuses more than this. See below |
+| Monitoring | Database Insights Standard; per-query metrics, Enhanced Monitoring and log exports off | The basic CPU and storage metrics are free; the rest writes to CloudWatch Logs and is billed |
+| Minor version upgrade | automatic | 16.x security fixes; never a new major version |
+| Deletion protection | on | Turn it off in Modify before deleting on purpose |
+| Tags | `project=techjobradar`, copied to snapshots | Cost Explorer |
+
+Cost: about $15–16 a month (instance about $13, storage about $2.5), from Free plan credits.
+
+**Why 1 day of backups is enough.** Most of the data can be rebuilt from the source: the next
+fetch returns every open posting. What can't is `ops.alerts_sent`: losing it re-sends alerts
+already sent (a duplicate, never a lost alert) and resets `first_seen`. After an upgrade from
+the Free plan, raise the retention to 7 days in Modify.
+
+**The master password.** RDS shows an auto-generated password once, on the page after Create;
+a refresh loses it. Instead the password is generated locally, alphanumeric only, so it needs
+no escaping in `DATABASE_URL`, and goes straight to the clipboard without being shown:
+
+```
+openssl rand -base64 32 | tr -d '/+=\n' | pbcopy
+```
+
+It is saved to SSM first, then set on RDS with Modify → New master password → Apply
+immediately. SSM holds the only copy; setting RDS second means a failed Modify can simply be
+retried.
+
+### SSM Parameter Store
+
+| Parameter | Holds | Read by |
+|---|---|---|
+| `/techjobradar/db-password` | the RDS master password | `make deploy` (6.5), which copies it into the `DATABASE_URL` of load and migrate |
+| `/techjobradar/telegram-bot-token` | the Telegram bot token | notify, at run time |
+
+Both are SecureString (encrypted with the free `alias/aws/ssm` key), Standard tier (free).
+- The `/techjobradar/` path lets an IAM policy allow exactly this project's parameters.
+- load and migrate can't read SSM from inside the VPC without a paid interface endpoint,
+  which is why the password reaches them as an environment variable (encrypted at rest by
+  Lambda) instead.
+- Never paste either value into chat, a commit, or a terminal that logs.
+
+Checked with read-only commands: `aws rds describe-db-instances --db-instance-identifier
+techjobradar` and `aws ssm describe-parameters` (names and types only, nothing decrypted).
