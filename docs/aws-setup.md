@@ -31,9 +31,9 @@ Region: `ca-central-1` (Canada Central) for everything, except billing and IAM, 
    - The default region is set with `aws configure set region ca-central-1`.
    - Check who the CLI is signed in as with `aws sts get-caller-identity`.
 
-**Free plan end.** The plan ends on 2026-05-30 at the latest, or earlier if the credits run
+**Free plan end.** The plan ends on 2027-05-30 at the latest, or earlier if the credits run
 out. Without an upgrade, the account is suspended and deleted 90 days later (PLAN.md §10).
-Reminder: decide by 2026-05-01.
+Reminder: decide by 2027-05-01.
 
 **Claude Code permissions.** `.claude/settings.json` lets read-only AWS commands (`describe-*`,
 `list-*`, `get-*`, `s3 ls`, `logs tail`) run without asking. Every command that creates, changes

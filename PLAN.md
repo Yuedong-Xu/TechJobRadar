@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v5, November 2026 (Steps 6–9 reworked on 2026-11-30: hourly on AWS first, then Workday, then the dashboard; Redshift, Tableau and dbt move to Stretch). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Steps 6–9 reworked on 2026-11-30 (see Direction below). Interviews are expected in December 2026, so v0.1 (Step 6) comes first. Next: Step 6, starting with an AWS account and a Budgets alert. Update this file whenever a decision changes.
+**Status:** draft v5, November 2026 (Steps 6–9 reworked on 2026-11-30: hourly on AWS first, then Workday, then the dashboard; Redshift, Tableau and dbt move to Stretch). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Steps 6–9 reworked on 2026-11-30 (see Direction below). Interviews are expected in December 2026, so v0.1 (Step 6) comes first. Step 6 built on 2026-12-04: fetch, load and notify run hourly on AWS (S3, RDS, four Lambdas from one image, EventBridge Scheduler, an S3 event), alerts reach my phone from AWS, and four CloudWatch alarms email me; a forced failure fired one. notify runs on a schedule at :15 instead of on each outbox item, because a new account allows only 10 concurrent Lambda executions. Next: three days unattended, then tick Step 6 and start Step 7. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -279,7 +279,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - RDS PostgreSQL: the smallest instance, single-AZ, not publicly accessible.
 - `make upload-config` uploads the watchlists and alert rules from my laptop to S3; `make deploy` pushes the image to ECR and updates the functions; `make lambda-try` runs the image locally.
 - SSM Parameter Store for the "notify" Lambda's secrets; encrypted environment variables (or RDS IAM auth) for "load", since SSM isn't reachable from inside the VPC without paid endpoints.
-- CloudWatch metric filters and alarms → SNS email: failed runs, suspicious empties, reconciliation mismatches, and no successful run in 3 hours.
+- CloudWatch metric filters and alarms → SNS email: crashes, runs that need a look, suspicious empties, and no successful load in 3 hours. A reconciliation alarm waits until something computes the count (decide after the 3-day run).
 - Docs: README (architecture, what's real, how to switch it off), `docs/runbook.md`, `docs/data-dictionary.md`.
 
 **Learn:** AWS accounts and billing, IAM roles and least privilege, Lambda packaging, VPC basics (and why this design avoids NAT), S3 events, EventBridge, CloudWatch alarms. Each AWS piece is built in a small step and explained before the next.
@@ -450,10 +450,10 @@ T4g instances run in Unlimited mode: if the database's average CPU stays above i
 
 **Free plan (checked 2026-11-30 in the AWS Free Tier FAQ and billing docs).**
 - A new account gets $100 in credits, plus up to $100 more for activities in the console's "Explore AWS" widget (filter "Earn AWS credits"). The activities must be done within 6 months, and their credits expire 12 months after the account was created. Nothing is charged unless the account upgrades to the Paid plan.
-- The plan ends after 6 months or when the credits run out, whichever comes first. This account was created on 2026-11-30, so it ends by 2026-05-30 at the latest.
+- The plan ends after 6 months or when the credits run out, whichever comes first. This account was created on 2026-11-30, so it ends by 2027-05-30 at the latest.
 - At about $16 a month, $100 lasts about 6 months, which leaves almost no margin. **Earn the extra $100 early.** The Billing "Credits" page shows what's left.
 - When the plan ends without an upgrade, AWS suspends the account: resources stop and the data can't be reached. AWS keeps the data for 90 days, then permanently deletes the account and everything in it. Upgrading within the 90 days restores access.
-- So before 2026-05-30, decide: upgrade to the Paid plan (about $16 a month from then on), or export what I want to keep and let it end. Set a calendar reminder for 2026-05-01.
+- So before 2027-05-30, decide: upgrade to the Paid plan (about $16 a month from then on), or export what I want to keep and let it end. Set a calendar reminder for 2027-05-01.
 - RDS and S3 are listed as available on both plans. The docs give no full list of services excluded from the Free plan, only that it excludes services "that could possibly deplete your credits" (such as Savings Plans and Reserved Instances). Lambda, ECR, EventBridge Scheduler, SNS, CloudWatch and SSM are confirmed when each is created.
 - Switching off: pause the schedule (the cost stays about the same, since RDS is still running), stop RDS (AWS starts it again after 7 days), or snapshot and delete it (only snapshot storage is billed).
 - Redshift is Stretch only, on its own $300 trial, which isn't part of the Free plan.
@@ -465,10 +465,10 @@ T4g instances run in Unlimited mode: if the database's average CPU stays above i
 - [ ] Three sources load hourly on AWS without supervision
 - [x] Re-running a load is idempotent (test + demo)
 - [x] Closing, reopening and suspicious-empty rules are tested
-- [x] New matching postings reach my phone, once each (from local runs; on AWS in Step 6)
+- [x] New matching postings reach my phone, once each (locally, and from AWS since 2026-12-04)
 - [ ] Every run is logged, with reconciliation and freshness results
-- [ ] Failures raise alarms, and the runbook covers them
-- [ ] README, sources doc and data dictionary are written
+- [x] Failures raise alarms, and the runbook covers them
+- [x] README, sources doc and data dictionary are written
 - [ ] CI is green; no secrets or personal config in the repo
 
 ---
