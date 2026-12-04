@@ -200,3 +200,51 @@ Both are SecureString (encrypted with the free `alias/aws/ssm` key), Standard ti
 
 Checked with read-only commands: `aws rds describe-db-instances --db-instance-identifier
 techjobradar` and `aws ssm describe-parameters` (names and types only, nothing decrypted).
+
+## 5. ECR, IAM roles and the Lambdas (in progress, 2026-12-04)
+
+### ECR repository `techjobradar`
+
+| Setting | Value | Why |
+|---|---|---|
+| Visibility | private | |
+| Tag mutability | mutable | Tags are git commits, so they don't change anyway; immutable would refuse a re-deploy of the same commit |
+| Encryption | AES-256 | Free; KMS is billed per request |
+| Scan on push | on, Basic | Free check of the image's OS packages against known CVEs |
+| Lifecycle rule | keep the last 5 images | Each image is about 230 MB compressed, billed at $0.10 per GB-month. Older ones are only for rollbacks |
+
+The first image (`961c259`) was pushed by hand with the build and push half of `deploy.sh`,
+since the functions didn't exist yet. Its scan found 4 HIGH findings, all in `rpm` from the
+AWS base image: the package manager, which the functions never run. A rebuild picks up AWS's
+fixed base image; check the findings after each deploy in ECR → the image → Vulnerabilities.
+
+Lambda stores the image **digest**, not the tag, so pushing a new image changes nothing until
+`update-function-code` runs (`make deploy`).
+
+### IAM roles: one per function, least privilege
+
+IAM → Roles → Create role → AWS service → Lambda. The trust policy lets only
+`lambda.amazonaws.com` assume the role.
+
+| Role | Policies | Why |
+|---|---|---|
+| `tjr-migrate-role` | `AWSLambdaVPCAccessExecutionRole` | Network interfaces in the VPC, and CloudWatch Logs. Nothing else: migrate reads only the SQL in its image |
+
+### Lambda `techjobradar-migrate`
+
+Lambda → Create function → Container image, `techjobradar:<commit>`, **arm64**, existing role
+`tjr-migrate-role`; Advanced settings → Enable VPC: default VPC, all three subnets (an
+Availability Zone can fail), security group `tjr-lambda-db` only.
+
+Then: Image tab → Image configuration → CMD override `techjobradar.aws.handlers.migrate`;
+Configuration → General configuration: 256 MB, timeout 1 minute (the default 3 seconds is
+shorter than a cold start); tag `project=techjobradar`.
+
+`DATABASE_URL` is set by `make database-url` (`aws/set-database-url.sh`), never typed in the
+console. It reads the password from SSM into a private temp directory, builds
+`postgresql://tjr_admin:…@<endpoint>:5432/techjobradar?sslmode=require`, keeps the function's
+other variables, and hides the CLI's response, which echoes every variable.
+
+First invocation (`aws lambda invoke --function-name techjobradar-migrate`): all five
+migrations applied, 0.4 s of work after a 5.9 s cold start (pulling the image, starting
+Python), 109 of 256 MB used. A second invocation applied nothing.

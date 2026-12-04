@@ -62,6 +62,8 @@
       "Bash(aws logout*)",
       "Bash(aws signup*)",
       "Bash(make deploy*)",
+      "Bash(make database-url*)",
+      "Bash(aws/set-database-url.sh*)",
       "Bash(make upload-config*)"
     ],
     "deny": [
