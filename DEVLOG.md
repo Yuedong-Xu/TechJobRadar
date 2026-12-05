@@ -10,6 +10,19 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-05: One empty job board sent about 60 alarm emails in a day
+
+- **Symptom:** from 00:05 Toronto time, `tjr-suspicious-empty` and `tjr-run-needs-a-look` emailed ALARM and then OK every hour, and `tjr-no-load-3h` stayed in ALARM, although every run loaded all 411 boards and the database kept updating.
+- **Cause:** a real event met two alarm design mistakes.
+  - The event: Nasdaq's Greenhouse board went from 18 postings to 0 (HTTP 200). The loader treated it as a suspicious empty, as designed: nothing closed, and load exited with 1 for the next 24 hours.
+  - 5-minute alarm periods for hourly data: each run at :06 turned the alarms to ALARM, and the next quiet 5 minutes, counted as not breaching, turned them back to OK. Recovery emails doubled the count.
+  - The silence alarm counted loads with exit code 0 only. Exit code 1 means "finished, but something needs a look", so a run with one suspicious board looked like no run at all.
+- **Fix:** hourly periods, looking at the last 2 or 3 hours, so an alarm stays in ALARM while an event repeats; needs-a-look fires on 2 of the last 3 hours; no recovery emails; the silence alarm counts every finished load (`LoadsFinished`). One incident is now one email. Only `aws/create-alarms.sh` changed, so the Lambdas kept running the same version.
+- **How it was found:** the first day of the 3-day unattended run, from the inbox. Diagnosed with read-only CLI: exit codes per run, load's "Needs a look" lines, Nasdaq's fetch results, and one request to its public board.
+- **AI-written code involved?** Yes. Claude Code designed the alarms and chose 5-minute periods without matching them to the hourly runs, and used exit code 0 to mean "a load happened". The lessons: an alarm's period should match how often its data arrives, and an exit code that means two things ("failed" or "needs a look") needs care downstream.
+
+---
+
 ## 2026-12-02: Two alert runs in the same second clashed in the outbox
 
 - **Symptom:** after the switch to the outbox, `test_only_postings_not_sent_yet_are_sent` failed: the second `make alert` sent nothing.
