@@ -340,20 +340,30 @@ receives mail after the confirmation link in AWS's first email is clicked.
 
 **Alarms.** `tjr-lambda-errors` was made in the console; the metric filters and the other
 three by `make create-alarms` (`aws/create-alarms.sh`), which also holds the first one so the
-whole set can be rebuilt. Every alarm emails both when it fires and when it recovers.
+whole set can be rebuilt. Each alarm emails once, when it fires; recovery sends nothing
+(changed 2026-12-05, see below).
 
 | Alarm | Metric | Fires when | Missing data |
 |---|---|---|---|
 | `tjr-lambda-errors` | `AWS/Lambda` `Errors`, all functions | ≥ 1 in 5 minutes: a crash, timeout or out-of-memory | not breaching: no run, no error |
-| `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in 5 minutes: a board failed, or an alert wasn't queued or sent | not breaching |
-| `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in 5 minutes | not breaching |
-| `tjr-no-load-3h` | `LoadsSucceeded`: load's `"lambda finished"` with `exit_code` 0 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
+| `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in **2 of the last 3 hours**: a board failed, or an alert wasn't queued or sent, more than once | not breaching |
+| `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in either of the last 2 hours | not breaching |
+| `tjr-no-load-3h` | `LoadsFinished`: load's `"lambda finished"`, exit code 0 or 1 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
 
 - The last alarm is the one that catches silence: a disabled schedule, or a fetch that never
   started, produces no error to count.
 - The filter patterns were checked with `aws logs test-metric-filter` against real log lines
   and edited copies, before the filters were created. JSON patterns skip non-JSON lines, so
   Lambda's own text copy of each log line is never counted twice.
+- **Changed on 2026-12-05** after a day of email (DEVLOG):
+  - Hourly periods for the hourly alarms. With 5-minute periods, an event at :06 each hour
+    turned the alarm to ALARM and, 5 quiet minutes later, back to OK, every hour. Looking at
+    the last 2 or 3 hours keeps it in ALARM while the event repeats.
+  - needs-a-look waits for 2 of 3 hours: a board failing once is usually the ATS briefly down.
+  - No recovery emails: they need no action.
+  - `LoadsFinished` replaced `LoadsSucceeded`, which counted exit code 0 only. Exit code 1
+    means "finished, but something needs a look"; counting only 0 made a suspicious empty
+    look like no run at all.
 - Costs nothing: CloudWatch includes 10 alarms and 10 custom metrics a month (4 and 3 used);
   SNS includes 1,000 emails.
 - **Rejected for now: a reconciliation alarm** (open postings stored ≠ the count the API

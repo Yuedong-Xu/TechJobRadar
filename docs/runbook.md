@@ -21,14 +21,15 @@ summary ("Done. Boards fetched …", "Needs a look: …") is in the same log.
 
 ## Alarms
 
-Each alarm emails `tjr-alarms` when it fires and again when it recovers. A recovery email
-alone needs nothing.
+Each alarm emails `tjr-alarms` **once, when it fires**. An alarm stays in ALARM while the
+problem repeats and returns to OK silently, so one incident is one email. To see whether it
+is over: CloudWatch → Alarms, or
+`aws cloudwatch describe-alarms --alarm-name-prefix tjr- --query 'MetricAlarms[].[AlarmName,StateValue]'`.
 
-- **A new alarm emails once on its own:** its first move from INSUFFICIENT_DATA to OK (or,
-  for `tjr-no-load-3h`, to ALARM before any load has been counted).
-- **Recovery can lag.** With no new data, CloudWatch evaluates using the most recent periods
-  that have data, so a single error keeps the alarm in ALARM for a while after it. Check the
-  logs to see whether the problem is still happening, rather than waiting for the OK email.
+- A suspicious empty also makes load exit with 1, so it fires two alarms: suspicious-empty
+  (what happened) and, from its second hour, needs-a-look.
+- A new alarm with breaching missing data (`tjr-no-load-3h`) fires once on its own before
+  any load has been counted.
 
 ### tjr-lambda-errors: a Lambda crashed or timed out
 
@@ -57,9 +58,10 @@ aws lambda invoke --function-name techjobradar-load --payload '{"run_id": "<run_
 ```
 Loading is idempotent, and a run older than one already loaded is skipped, so this is safe.
 
-### tjr-run-needs-a-look: a run finished with exit code 1
+### tjr-run-needs-a-look: runs finished with exit code 1 in 2 of 3 hours
 
-**Means:** the run completed but something needs a person:
+**Means:** runs completed, but something needs a person, more than once (a single failure
+is usually transient and doesn't fire it):
 - **fetch:** a board answered `not_found` (moved or renamed) or `failed` (HTTP error after
   retries, timeout).
 - **load:** a suspicious empty (also its own alarm, below), or a raw file that couldn't be
@@ -86,8 +88,9 @@ aws logs tail /aws/lambda/techjobradar-<name> --since 1h --filter-pattern '"Need
 
 **Means:** a board with 5 or more open postings came back empty. That is more often an ATS
 or network problem than a company closing every role at once, so nothing was closed
-(CLAUDE.md rule 3). If it stays empty past the hold period, it is believed and postings start
-closing normally.
+(CLAUDE.md rule 3). If it stays empty for 24 hours (`SUSPICIOUS_HOLD`), it is believed: its
+postings close after two more runs, load exits with 0 again, and the alarm clears itself.
+Example: Nasdaq's Greenhouse board went from 18 postings to 0 on 2026-12-05 05:05 UTC.
 
 **Check:** which board, and whether its page really is empty.
 ```
@@ -98,7 +101,7 @@ Open the board in a browser (the URL pattern for each source is in `docs/sources
 **Fix:** usually none: the next run with postings clears it. If the company really moved to
 another ATS, update the watchlist and `make upload-config`.
 
-### tjr-no-load-3h: no load succeeded for 3 hours
+### tjr-no-load-3h: no load finished for 3 hours
 
 **Means:** silence. Something upstream stopped, so there is no error to count.
 
