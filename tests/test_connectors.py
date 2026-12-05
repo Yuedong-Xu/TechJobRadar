@@ -173,12 +173,16 @@ def test_network_error_is_failed_not_raised(
 
 
 def _posting(**changes: Any) -> dict[str, Any]:
-    """Return one SimplifyJobs posting (the fields extract_jobs reads), with changes."""
+    """Return one well-formed SimplifyJobs posting (every field we read), with changes."""
     posting = {
         "id": "p1",
+        "title": "Data Engineer",
         "url": "https://acme.wd3.myworkdayjobs.com/External/job/Toronto/Data-Engineer_R1",
+        "company_name": "Acme",
+        "locations": ["Toronto, ON, Canada"],
         "active": True,
         "is_visible": True,
+        "date_posted": 1784073600,
     }
     return posting | changes
 
@@ -198,6 +202,70 @@ def _posting(**changes: Any) -> dict[str, Any]:
 def test_simplify_keeps_open_visible_workday_postings(changes: dict[str, Any], kept: bool) -> None:
     posting = _posting(**changes)
     assert SimplifyConnector().extract_jobs([posting]) == ([posting] if kept else [])
+
+
+# --- simplify: a change in the file's format fails loudly ---
+
+
+def _saved_listings() -> list[dict[str, Any]]:
+    return json.loads((FIXTURES / "simplify/listings.json").read_text())
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda p: p.update(link=p.pop("url")),  # "url" renamed to "link"
+            "format changed: 'url' is missing or not a str in 4 of 4 postings",
+        ),
+        (
+            lambda p: p.update(locations="; ".join(p["locations"])),  # a list becomes text
+            "format changed: 'locations' is missing or not a list in 4 of 4 postings",
+        ),
+        (
+            lambda p: p.update(active=str(p["active"]).lower()),  # true becomes "true"
+            "format changed: 'active' is missing or not a bool in 4 of 4 postings",
+        ),
+    ],
+    ids=["renamed_field", "list_became_text", "bool_became_text"],
+)
+def test_simplify_format_change_is_a_failed_fetch(
+    client: httpx.Client, respx_mock: respx.MockRouter, change: Any, message: str
+) -> None:
+    connector = SimplifyConnector()
+    listings = _saved_listings()
+    for posting in listings:
+        change(posting)
+    respx_mock.get(connector.list_url(TOKEN)).respond(200, json=listings)
+
+    result = connector.fetch(client, TOKEN)
+
+    # failed, not empty: an empty board could close postings, a failed fetch closes none.
+    assert result.status == "failed"
+    assert result.error == f"Unexpected response body: ValueError: {message}"
+
+
+def test_simplify_a_few_broken_rows_are_left_out_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    good = [_posting(id=f"p{n}") for n in range(3)]
+    broken = _posting(id="p9")
+    del broken["company_name"]
+
+    with caplog.at_level("WARNING"):
+        kept = SimplifyConnector().extract_jobs([*good, broken])
+
+    assert kept == good  # 1 of 4 bad is a broken row, not a format change
+    assert [(r.field, r.postings) for r in caplog.records] == [("company_name", 1)]
+
+
+def test_simplify_more_than_half_broken_is_a_format_change() -> None:
+    postings = [_posting(id=f"p{n}") for n in range(4)]
+    for posting in postings[:3]:
+        del posting["title"]
+
+    with pytest.raises(ValueError, match="'title' is missing or not a str in 3 of 4"):
+        SimplifyConnector().extract_jobs(postings)
 
 
 # --- classify, the status rule ---

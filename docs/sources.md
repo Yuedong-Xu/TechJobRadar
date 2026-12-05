@@ -223,6 +223,15 @@ The two SimplifyJobs lists are also loaded as a source, for their Workday postin
 - Size on 2026-12-04: new grad 894 active Workday postings (43 in Canada or remote), intern
   1,750 (156).
 - Polled hourly with the other boards: the file is on GitHub, not on Workday.
+- Format check (the file has no documented schema). Every posting must have the fields we
+  read with the right type: `id`, `title`, `url`, `company_name` (text), `locations` (list),
+  `active`, `is_visible` (true/false), `date_posted` (Unix seconds).
+  - A field bad in more than half the postings is a format change: the fetch fails, nothing
+    closes, and the run exits with 1 (alarm `tjr-run-needs-a-look`).
+  - A field bad in fewer is a few broken rows (anyone can contribute to the list): those
+    postings are left out, and a warning names the field and how many postings it spoils.
+  - A list that suddenly has no Workday postings at all is a suspicious empty (alarm
+    `tjr-suspicious-empty`).
 
 ## Seed sources for discovery
 
