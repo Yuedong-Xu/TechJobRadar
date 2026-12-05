@@ -19,6 +19,7 @@ from techjobradar.connectors.base import Connector, classify
 from techjobradar.connectors.greenhouse import GreenhouseConnector
 from techjobradar.connectors.http_client import MAX_RETRIES
 from techjobradar.connectors.lever import LeverConnector
+from techjobradar.connectors.simplify import SimplifyConnector
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOKEN = "example-board"
@@ -27,6 +28,7 @@ CONNECTORS = [
     pytest.param(GreenhouseConnector(), id="greenhouse"),
     pytest.param(LeverConnector(), id="lever"),
     pytest.param(AshbyConnector(), id="ashby"),
+    pytest.param(SimplifyConnector(), id="simplify"),
 ]
 
 # Saved responses per source: (list response, board-doesn't-exist response, jobs in the list).
@@ -34,6 +36,8 @@ SAVED = {
     "greenhouse": ("greenhouse/jobs.json", "greenhouse/not_found.json", 3),
     "lever": ("lever/postings.json", "lever/not_found.json", 3),
     "ashby": ("ashby/job_board.json", "ashby/not_found.txt", 2),
+    # 4 postings, 2 kept: one is closed and one is on Greenhouse (fetched directly).
+    "simplify": ("simplify/listings.json", "simplify/not_found.txt", 2),
 }
 
 # An existing board with no open jobs. Written by hand: no empty board was sampled.
@@ -41,6 +45,7 @@ EMPTY_BOARDS: dict[str, Any] = {
     "greenhouse": {"jobs": [], "meta": {"total": 0}},
     "lever": [],
     "ashby": {"apiVersion": "1", "jobs": []},
+    "simplify": [],
 }
 
 # The requests checked in docs/sources.md. The query parameters are what bring
@@ -51,6 +56,9 @@ EXPECTED_URLS = {
     ),
     "lever": "https://api.lever.co/v0/postings/acme?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true",
+    "simplify": (
+        "https://raw.githubusercontent.com/SimplifyJobs/acme/dev/.github/scripts/listings.json"
+    ),
 }
 
 
@@ -159,6 +167,37 @@ def test_network_error_is_failed_not_raised(
     assert result.http_status is None
     assert result.error == "ConnectError: no route"
     assert len(waits) == MAX_RETRIES
+
+
+# --- simplify: which postings of a list are kept ---
+
+
+def _posting(**changes: Any) -> dict[str, Any]:
+    """Return one SimplifyJobs posting (the fields extract_jobs reads), with changes."""
+    posting = {
+        "id": "p1",
+        "url": "https://acme.wd3.myworkdayjobs.com/External/job/Toronto/Data-Engineer_R1",
+        "active": True,
+        "is_visible": True,
+    }
+    return posting | changes
+
+
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        ({}, True),
+        ({"url": "https://wd5.myworkdaysite.com/recruiting/acme/careers/job/R1"}, True),
+        ({"active": False}, False),  # closed: SimplifyJobs keeps closed postings in the file
+        ({"is_visible": False}, False),  # hidden from the list
+        ({"url": "https://job-boards.greenhouse.io/acme/jobs/1"}, False),  # fetched directly
+        ({"url": "https://acme.com/careers/1"}, False),  # a system we don't recognise
+    ],
+    ids=["workday", "workday_site", "closed", "hidden", "greenhouse", "unknown"],
+)
+def test_simplify_keeps_open_visible_workday_postings(changes: dict[str, Any], kept: bool) -> None:
+    posting = _posting(**changes)
+    assert SimplifyConnector().extract_jobs([posting]) == ([posting] if kept else [])
 
 
 # --- classify, the status rule ---

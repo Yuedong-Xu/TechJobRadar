@@ -11,7 +11,7 @@ import httpx
 import respx
 
 from techjobradar.config import Seed, Source
-from techjobradar.connectors import CONNECTORS
+from techjobradar.connectors import ATS_CONNECTORS, CONNECTORS
 from techjobradar.discovery.probe import Board, SeedReport, Throttle, probe_seed
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -48,6 +48,12 @@ class FakeClock:
 
 def test_every_source_in_config_has_a_connector() -> None:
     assert set(CONNECTORS) == set(get_args(Source))
+
+
+def test_discovery_probes_ats_boards_but_never_simplify() -> None:
+    # simplify is a list of postings, not a company's board: guessing tokens there is useless.
+    assert set(ATS_CONNECTORS) == {"greenhouse", "lever", "ashby"}
+    assert probe_seed.__kwdefaults__["connectors"] is ATS_CONNECTORS
 
 
 def test_a_link_to_a_supported_board_checks_only_that_board(
