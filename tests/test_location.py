@@ -88,15 +88,24 @@ def test_ashby_reads_the_region_of_every_address() -> None:
     )
 
 
+def test_simplify_reads_every_location_text() -> None:
+    job = {"locations": ["Remote in Canada", "Vancouver, BC, Canada"]}
+
+    assert job_place("simplify", job) == Place(
+        texts=("Remote in Canada", "Vancouver, BC, Canada"), countries=(), remote=None
+    )
+
+
 @pytest.mark.parametrize(
     ("source", "job"),
     [
         ("greenhouse", None),
         ("lever", "not a job"),
         ("ashby", {"address": [], "secondaryLocations": "oops", "workplaceType": "Unknown"}),
+        ("simplify", {"locations": "Toronto, ON, Canada"}),  # text, not a list
         ("workday", {"location": "Toronto, ON"}),
     ],
-    ids=["none", "a_string", "fields_of_the_wrong_shape", "unknown_source"],
+    ids=["none", "a_string", "fields_of_the_wrong_shape", "locations_not_a_list", "unknown_source"],
 )
 def test_broken_or_unknown_jobs_are_nowhere(source: str, job: object) -> None:
     assert job_place(source, job) == NOWHERE
