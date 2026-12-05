@@ -164,3 +164,35 @@ def test_a_failed_send_stays_pending_with_the_ones_after_it(tmp_path: Path) -> N
 
 def test_an_empty_outbox_delivers_nothing(tmp_path: Path) -> None:
     assert deliver(LocalOutbox(tmp_path), lambda item: None) == 0
+
+
+def test_an_alert_names_the_employer_not_the_simplify_list(db: psycopg.Connection) -> None:
+    posting = {
+        "id": "s1",
+        "title": "Software Engineer Intern",
+        "url": "https://acmebank.wd3.myworkdayjobs.com/External/job/Toronto/Intern_R1",
+        "company_name": "Acme Bank",
+        "locations": ["Toronto, ON, Canada"],
+        "active": True,
+        "is_visible": True,
+        "date_posted": 1784073600,
+    }
+    load_envelope(
+        db,
+        {
+            "run_id": RUN_ID,
+            "company": "SimplifyJobs internships",
+            "source": "simplify",
+            "token": "Summer2027-Internships",
+            "url": CONNECTORS["simplify"].list_url("Summer2027-Internships"),
+            "fetched_at": T0.isoformat(),
+            "status": "success",
+            "http_status": 200,
+            "job_count": 1,
+            "error": None,
+            "payload": [posting],
+        },
+    )
+    load_jobs(db, 1)  # and one Greenhouse posting, whose board is its employer
+
+    assert sorted(job.company for job in pending_jobs(db)) == ["Acme", "Acme Bank"]
