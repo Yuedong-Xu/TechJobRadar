@@ -215,7 +215,8 @@ The two SimplifyJobs lists are also loaded as a source, for their Workday postin
 
 - One board per list. The watchlist token is the repo name (`New-Grad-Positions`,
   `Summer2027-Internships`); the request is the `listings.json` URL in the next section. The
-  internship repo is renamed every year: change the token then.
+  internship repo is renamed every year: rename the board then, as `docs/runbook.md` says
+  (not just the token, which would make a new board).
 - Kept: postings with `active` and `is_visible` true whose `url` is a Workday link. Postings on
   Greenhouse, Lever and Ashby are left out, because those boards are fetched directly.
 - Each posting keeps its employer (`company_name`) in `core.jobs.company_name`, since one board
