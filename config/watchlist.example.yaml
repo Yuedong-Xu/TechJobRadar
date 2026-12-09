@@ -6,9 +6,14 @@
 #
 # Each entry:
 #   name:    the company name, as you want it shown.
-#   source:  greenhouse, lever or ashby.
+#   source:  greenhouse, lever, ashby or simplify.
 #   token:   the board's name in that source's links, for example "discord" in
-#            https://job-boards.greenhouse.io/discord.
+#            https://job-boards.greenhouse.io/discord. For simplify, the SimplifyJobs repo
+#            name. The internship repo is renamed every year (Summer2027-Internships, then
+#            Summer2028-...), so update that token when it moves.
+#
+# The two simplify entries bring in the Workday postings of the SimplifyJobs lists, because
+# Workday's terms forbid fetching its sites (docs/sources.md).
 
 companies:
   - name: Discord
@@ -20,3 +25,9 @@ companies:
   - name: Linear
     source: ashby
     token: linear
+  - name: SimplifyJobs new grad
+    source: simplify
+    token: New-Grad-Positions
+  - name: SimplifyJobs internships
+    source: simplify
+    token: Summer2027-Internships

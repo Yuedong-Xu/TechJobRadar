@@ -15,6 +15,7 @@ FIXTURE_FILES = {
     "greenhouse": "greenhouse/jobs.json",
     "lever": "lever/postings.json",
     "ashby": "ashby/job_board.json",
+    "simplify": "simplify/listings.json",
 }
 
 
@@ -70,6 +71,43 @@ def test_an_ashby_job() -> None:
         in_ontario=False,
         remote=True,
     )
+
+
+def test_a_simplify_posting() -> None:
+    assert read_posting("simplify", fixture_jobs("simplify")[0]) == Posting(
+        source_job_id="f7cc19dd-1e8d-4f32-a9ba-f7c2c99e2710",
+        title="Associate Analog Design Engineer",
+        location="Ottawa, ON, Canada",
+        department="Hardware",  # SimplifyJobs' category
+        employment_type=None,  # the lists don't say
+        workplace_type=None,
+        url="https://semtech.wd1.myworkdayjobs.com/SemtechCareers/job/CAN---Ottawa-ON/Associate-Analog-Design-Engineer_REQ3486",
+        posted_at=datetime(2026, 7, 15, tzinfo=UTC),  # from Unix seconds, 1784073600
+        in_canada=True,
+        in_ontario=True,
+        remote=False,
+        company_name="Semtech",  # the employer, not the list
+    )
+
+
+def test_a_remote_simplify_posting_in_canada() -> None:
+    job = {
+        "id": "a",
+        "title": "Data Engineer Intern",
+        "company_name": "Acme",
+        "locations": ["Remote in Canada", "Toronto, ON, Canada"],
+    }
+
+    posting = read_posting("simplify", job)
+
+    assert posting.location == "Remote in Canada; Toronto, ON, Canada"
+    assert (posting.in_canada, posting.in_ontario, posting.remote) == (True, True, True)
+
+
+def test_only_simplify_postings_carry_an_employer() -> None:
+    # On the other sources the board is the employer: core.companies holds its name.
+    for source in ("greenhouse", "lever", "ashby"):
+        assert {read_posting(source, job).company_name for job in fixture_jobs(source)} == {None}
 
 
 @pytest.mark.parametrize("source", FIXTURE_FILES)
@@ -138,6 +176,7 @@ def test_a_job_without_an_id_or_title_is_refused(job: Any, reason: str) -> None:
         ("greenhouse", {"id": 7, "title": "T", "first_published": "not a date"}),
         ("greenhouse", {"id": 7, "title": "T", "first_published": "2026-11-03T11:27:16"}),
         ("lever", {"id": "a", "text": "T", "createdAt": "1750119374985"}),  # text, not a number
+        ("simplify", {"id": "a", "title": "T", "date_posted": "1784073600"}),  # text too
         ("ashby", {"id": "b", "title": "T", "publishedAt": None}),
     ],
 )

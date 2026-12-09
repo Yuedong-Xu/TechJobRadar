@@ -34,6 +34,9 @@ class Posting:
     in_canada: bool  # in Canada, or remote and open to people in Canada
     in_ontario: bool  # names a place in Ontario
     remote: bool  # remote, by the ATS's workplace type, else by the location text
+    # The employer, only when one board holds many (simplify); else None, and the board's
+    # company in core.companies is the employer.
+    company_name: str | None = None
 
 
 class InvalidPosting(ValueError):
@@ -68,6 +71,7 @@ def read_posting(source: str, job: Any) -> Posting:
         in_canada=is_in_canada(place),
         in_ontario=is_in_ontario(place),
         remote=is_remote(place),
+        company_name=clean_text(fields.get("company_name")),
     )
 
 
@@ -98,7 +102,7 @@ def _lever(job: dict[str, Any]) -> dict[str, Any]:
         "employment_type": get_path(job, "categories", "commitment"),
         "workplace_type": job.get("workplaceType"),
         "url": job.get("hostedUrl"),
-        "posted_at": _millis_time(job.get("createdAt")),
+        "posted_at": _unix_time(job.get("createdAt"), per_second=1000),
     }
 
 
@@ -116,10 +120,31 @@ def _ashby(job: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _simplify(job: dict[str, Any]) -> dict[str, Any]:
+    """A SimplifyJobs posting: one list holds many employers, and dates are Unix seconds.
+
+    category is SimplifyJobs' own job category ("Software", "AI/ML/Data", "Hardware"); it is
+    the nearest thing to a department. The lists don't say full-time or intern, and the
+    location text says remote, so employment and workplace types stay None.
+    """
+    locations = job.get("locations")
+    return {
+        "title": job.get("title"),
+        "location": _join(locations if isinstance(locations, list) else []),
+        "department": job.get("category"),
+        "employment_type": None,
+        "workplace_type": None,
+        "url": job.get("url"),
+        "posted_at": _unix_time(job.get("date_posted"), per_second=1),
+        "company_name": job.get("company_name"),
+    }
+
+
 _READERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "greenhouse": _greenhouse,
     "lever": _lever,
     "ashby": _ashby,
+    "simplify": _simplify,
 }
 
 
@@ -153,11 +178,15 @@ def _iso_time(value: Any) -> datetime | None:
     return moment if moment.tzinfo is not None else None  # never guess a time zone
 
 
-def _millis_time(value: Any) -> datetime | None:
-    """Read a Unix time in milliseconds, as Lever writes it; None if it isn't one."""
+def _unix_time(value: Any, *, per_second: int) -> datetime | None:
+    """Read a Unix time; None if it isn't one.
+
+    per_second is how many units make a second: 1000 for Lever's milliseconds, 1 for
+    SimplifyJobs' seconds. Reading one as the other would put a date in 1970 or year 50000.
+    """
     if not isinstance(value, int | float) or isinstance(value, bool):
         return None
     try:
-        return datetime.fromtimestamp(value / 1000, UTC)
+        return datetime.fromtimestamp(value / per_second, UTC)
     except (OverflowError, OSError, ValueError):
         return None

@@ -2,7 +2,7 @@
 
 ## Project
 
-TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby; Workday, SmartRecruiters and Workable next). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
+TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby; SmartRecruiters and Workable next), plus the Workday postings in the SimplifyJobs lists (Workday's terms forbid fetching its sites). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
 
 ## About me and how to work with me
 

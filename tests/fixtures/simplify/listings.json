@@ -1,0 +1,83 @@
+[
+  {
+    "source": "Simplify",
+    "category": "Hardware",
+    "company_name": "Semtech",
+    "id": "f7cc19dd-1e8d-4f32-a9ba-f7c2c99e2710",
+    "title": "Associate Analog Design Engineer",
+    "active": true,
+    "date_updated": 1784164501,
+    "date_posted": 1784073600,
+    "url": "https://semtech.wd1.myworkdayjobs.com/SemtechCareers/job/CAN---Ottawa-ON/Associate-Analog-Design-Engineer_REQ3486",
+    "locations": [
+      "Ottawa, ON, Canada"
+    ],
+    "company_url": "https://simplify.jobs/c/Semtech",
+    "is_visible": true,
+    "sponsorship": "Other",
+    "degrees": [
+      "Bachelor's"
+    ]
+  },
+  {
+    "source": "Simplify",
+    "category": "Hardware",
+    "company_name": "Pennsylvania State University",
+    "id": "511d6f5f-2c89-4282-b5ab-da8d188ff120",
+    "title": "Engineering Designer",
+    "active": true,
+    "date_updated": 1775303196,
+    "date_posted": 1775300138,
+    "url": "https://psu.wd1.myworkdayjobs.com/PSU_Staff/job/Penn-State-University-Park/Engineering-Designer_REQ_0000076206-2",
+    "locations": [
+      "State College, PA"
+    ],
+    "company_url": "https://simplify.jobs/c/Pennsylvania-State-University",
+    "is_visible": true,
+    "sponsorship": "Other",
+    "degrees": [
+      "Associate's"
+    ]
+  },
+  {
+    "source": "Simplify",
+    "category": "AI/ML/Data",
+    "company_name": "University of Chicago",
+    "id": "294980b2-d9dd-43cd-a8b8-023cbd30e16e",
+    "title": "Research Analyst",
+    "active": false,
+    "date_updated": 1775294821,
+    "date_posted": 1775294621,
+    "url": "https://uchicago.wd5.myworkdayjobs.com/External/job/Chicago-IL/Research-Analyst_JR32400",
+    "locations": [
+      "Chicago, IL"
+    ],
+    "company_url": "https://simplify.jobs/c/University-Of-Chicago",
+    "is_visible": true,
+    "sponsorship": "Other",
+    "degrees": [
+      "Bachelor's",
+      "Master's"
+    ]
+  },
+  {
+    "source": "Simplify",
+    "category": "AI/ML/Data",
+    "company_name": "Invisible Technologies AI",
+    "id": "5a239b3e-e753-4425-a022-23b6621394d0",
+    "title": "English - Language Specialist - Freelance AI Trainer Project",
+    "active": true,
+    "date_updated": 1775690633,
+    "date_posted": 1775686400,
+    "url": "https://job-boards.eu.greenhouse.io/agency/jobs/4835696101",
+    "locations": [
+      "Remote in UK"
+    ],
+    "company_url": "https://simplify.jobs/c/Invisible-TechnologiesAI",
+    "is_visible": true,
+    "sponsorship": "Other",
+    "degrees": [
+      "Bachelor's"
+    ]
+  }
+]

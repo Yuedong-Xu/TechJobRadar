@@ -40,7 +40,13 @@ def test_example_files_are_valid() -> None:
     boards, board_problems = load_watchlist(CONFIG_DIR / "watchlist.example.yaml")
 
     assert [seed.name for seed in seeds] == ["Discord", "Palantir", "Linear"]
-    assert [board.token for board in boards] == ["discord", "palantir", "linear"]
+    assert [board.token for board in boards] == [
+        "discord",
+        "palantir",
+        "linear",
+        "New-Grad-Positions",
+        "Summer2027-Internships",
+    ]
     assert seed_problems == []
     assert board_problems == []
 
@@ -120,7 +126,7 @@ def test_bad_watchlist_entries_are_reported_and_the_rest_kept(tmp_path: Path) ->
     assert [(board.source, board.token) for board in boards] == [("greenhouse", "acme")]
     reasons = {problem.where: problem.reason for problem in problems}
     assert reasons == {
-        "entry 2": "source: Input should be 'greenhouse', 'lever' or 'ashby'",
+        "entry 2": "source: Input should be 'greenhouse', 'lever', 'ashby' or 'simplify'",
         "entry 3": "token: String should match pattern '^[A-Za-z0-9][A-Za-z0-9._-]*$'",
         "entry 4": "token: Field required",
         "entry 5": "duplicate board greenhouse/ACME",

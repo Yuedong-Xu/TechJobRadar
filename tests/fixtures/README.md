@@ -11,6 +11,8 @@ The full responses stay in `data/samples/`, which is gitignored.
 | `lever/not_found.json` | The same request for the site `techjobradar-no-such-board` | The HTTP 404 body, unchanged. |
 | `ashby/job_board.json` | `GET https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true` | 2 of 30 jobs: one with compensation, one without. |
 | `ashby/not_found.txt` | The same request for the board `techjobradar-no-such-board` | The HTTP 404 body, unchanged. It is plain text, not JSON. |
+| `simplify/listings.json` | `GET https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json` (cached copy of 2026-12-04) | 4 of 18,269 postings, unchanged: two open Workday postings (Ottawa and Pennsylvania), one closed Workday posting, and one open Greenhouse posting. The connector keeps the first two. |
+| `simplify/not_found.txt` | The same request for the repo `techjobradar-no-such-board`, 2026-12-04 | The HTTP 404 body, unchanged. It is plain text. |
 
 ## What was changed
 

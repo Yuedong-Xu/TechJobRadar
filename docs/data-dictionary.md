@@ -28,8 +28,8 @@ One row per tracked job board. A company with boards on two ATSs has two rows.
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `company_id` | bigint, identity | no | Primary key |
-| `source` | text | no | The ATS: `greenhouse`, `lever` or `ashby` |
-| `board_token` | text | no | The board's name on its ATS, as last written in the watchlist |
+| `source` | text | no | The ATS: `greenhouse`, `lever` or `ashby`; or `simplify`, a SimplifyJobs list holding many employers' Workday postings |
+| `board_token` | text | no | The board's name on its ATS, as last written in the watchlist (for `simplify`, the repo name, such as `Summer2027-Internships`) |
 | `name` | text | no | The company name from the watchlist |
 | `last_run_id` | text | yes | The newest run loaded for this board. A file from that run or an older one is skipped, so loading is idempotent and never goes back in time |
 | `empty_since` | timestamptz | yes | When the board first came back empty while it had 5 or more open postings (a *suspicious empty*); cleared when postings return |
@@ -48,7 +48,7 @@ One row per posting, holding its latest fields.
 | `source_job_id` | text | no | The posting's id on its ATS |
 | `title` | text | no | |
 | `location` | text | yes | Every location the posting names, joined with `"; "` |
-| `department` | text | yes | |
+| `department` | text | yes | For `simplify`, SimplifyJobs' job category (`Software`, `AI/ML/Data`, `Hardware`, …) |
 | `employment_type` | text | yes | As the ATS writes it (`FullTime`, `Intern`, …). Greenhouse has no such field |
 | `workplace_type` | text | yes | `remote`, `hybrid` or `onsite`, when the ATS says |
 | `url` | text | yes | The posting's page on the company's board. The app links here instead of showing the description (CLAUDE.md rule 6) |
@@ -61,6 +61,7 @@ One row per posting, holding its latest fields.
 | `in_canada` | boolean | yes | In Canada, or remote and open to people in Canada |
 | `in_ontario` | boolean | yes | Names a place in Ontario |
 | `remote` | boolean | yes | Remote, by the ATS's workplace type, else the location text |
+| `company_name` | text | yes | The employer, when the board holds many (`simplify`); NULL when the board is the employer. Show `COALESCE(company_name, core.companies.name)` (migration 0006) |
 
 - Unique: `(company_id, source_job_id)`.
 - Check: `(status = 'closed') = (closed_at IS NOT NULL)`.

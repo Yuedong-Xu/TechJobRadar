@@ -178,6 +178,61 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
 - **On-target earnings are not base salary.** Keep the Greenhouse range `title` so the two
   can be told apart.
 
+## Workday career sites: not fetched (terms check, 2026-12-04)
+
+PLAN Phase 3 asked for Workday's terms and behaviour to be checked before building a
+connector. Result: **TechJobRadar sends no request to Workday.** Its Workday postings come
+from the SimplifyJobs lists instead (below, and source `simplify`).
+
+**Terms.** Workday's Online Terms of Service
+(<https://www.workday.com/en-us/legal/site-terms.html>, "Last Updated: 08/13/2026"),
+Section 2, Prohibited Conduct, forbid:
+- "Use any data mining, robots or similar data gathering or extraction methods designed to
+  scrape or extract data from our Sites;"
+- "Develop or use any applications that interact with our Sites without our prior written
+  consent;"
+- "Bypass or ignore instructions contained in our robots.txt file".
+
+"Sites" means www.workday.com and its pages, pages that "directly reference these Terms", the
+Community and the Workday APIs. `myworkdayjobs.com` isn't named, so whether the terms bind
+career-site visitors is unclear; each employer may add its own terms too. The plain reading
+is that Workday doesn't allow automated extraction without written consent, and hard rule 5
+says to respect each source's terms.
+
+**How the career sites answer** (one request each, by hand):
+- No official public job API. The career page (`{tenant}.wdN.myworkdayjobs.com/{site}`) is a
+  ~7 KB JavaScript shell. Third-party scrapers describe the jobs coming from an undocumented
+  `POST /wday/cxs/{tenant}/{site}/jobs` (body `appliedFacets`, `limit` at most 20, `offset`,
+  `searchText`) plus one GET per job for details. Not tried.
+- `nvidia.wd5.myworkdayjobs.com/robots.txt`: `Allow: /NVIDIAExternalCareerSite/`, a
+  `siteMap.xml` with 100 job links (URL only).
+- `td.wd3.myworkdayjobs.com/robots.txt`: HTTP 429 with a "Security Check" page. Bot
+  protection, before any job request.
+
+## SimplifyJobs as a job source (`simplify`, Step 7)
+
+The two SimplifyJobs lists are also loaded as a source, for their Workday postings only.
+
+- One board per list. The watchlist token is the repo name (`New-Grad-Positions`,
+  `Summer2027-Internships`); the request is the `listings.json` URL in the next section. The
+  internship repo is renamed every year: change the token then.
+- Kept: postings with `active` and `is_visible` true whose `url` is a Workday link. Postings on
+  Greenhouse, Lever and Ashby are left out, because those boards are fetched directly.
+- Each posting keeps its employer (`company_name`) in `core.jobs.company_name`, since one board
+  holds many employers.
+- Size on 2026-12-04: new grad 894 active Workday postings (43 in Canada or remote), intern
+  1,750 (156).
+- Polled hourly with the other boards: the file is on GitHub, not on Workday.
+- Format check (the file has no documented schema). Every posting must have the fields we
+  read with the right type: `id`, `title`, `url`, `company_name` (text), `locations` (list),
+  `active`, `is_visible` (true/false), `date_posted` (Unix seconds).
+  - A field bad in more than half the postings is a format change: the fetch fails, nothing
+    closes, and the run exits with 1 (alarm `tjr-run-needs-a-look`).
+  - A field bad in fewer is a few broken rows (anyone can contribute to the list): those
+    postings are left out, and a warning names the field and how many postings it spoils.
+  - A list that suddenly has no Workday postings at all is a suspicious empty (alarm
+    `tjr-suspicious-empty`).
+
 ## Seed sources for discovery
 
 These are lists of companies or job links, not job-board APIs. Discovery reads them to find
@@ -232,8 +287,10 @@ Repos: <https://github.com/SimplifyJobs/New-Grad-Positions> and
   (267 links).
 
 **Terms**
-- No licence file, so the authors keep all rights to the list. We read it only to find board
-  links and never republish it.
+- No licence file, so the authors keep all rights to the list. We read it to find board
+  links and, since Step 7, to load its Workday postings' facts (title, employer, location,
+  link) for my own job search. We never republish the list, and the app shows only title,
+  company, location and a link to the original posting (hard rule 6).
 
 ### yc-oss
 

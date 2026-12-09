@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 
 from techjobradar.config import Seed
-from techjobradar.connectors import CONNECTORS
+from techjobradar.connectors import ATS_CONNECTORS
 from techjobradar.connectors.base import Connector, FetchResult
 from techjobradar.discovery.links import parse_board_link
 from techjobradar.discovery.tokens import candidate_tokens
@@ -79,7 +79,7 @@ def probe_seed(
     client: httpx.Client,
     throttle: Throttle,
     *,
-    connectors: Mapping[str, Connector] = CONNECTORS,
+    connectors: Mapping[str, Connector] = ATS_CONNECTORS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> SeedReport:
     """Find the boards one seed has. sleep is what waits between retries of a request."""

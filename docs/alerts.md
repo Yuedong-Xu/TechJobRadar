@@ -56,7 +56,9 @@ Where a posting is comes from three columns of `core.jobs`, judged when it is lo
 A posting is new until it has been sent: it is open, and `ops.alerts_sent` has no row for it.
 "New" doesn't mean recently posted. So:
 
-- the first run sends every posting that matches today (32 on 2026-11-30);
+- the first run sends every posting that matches today (32 on 2026-11-30). The same happens
+  when a new board or source is added: its first load makes all its matching postings new
+  (the SimplifyJobs internships list, in Step 7). Run `make alert-preview` first;
 - later runs send the postings that appeared since, and any that start matching after you
   change the rules;
 - a posting that closes and reopens is not sent again.
@@ -98,7 +100,8 @@ decision 5). Locally, `make alert` runs both halves one after the other, with th
 - Each message holds as many postings as fit in Telegram's limit of 4096 characters. Messages
   go out at most one per second, as the bot FAQ asks.
 - Each posting shows its title, linked to the posting, then company, location and the date
-  it was posted (UTC).
+  it was posted (UTC). For a SimplifyJobs posting the company is the employer
+  (`core.jobs.company_name`), not the list.
 - Descriptions are never sent (CLAUDE.md rule 6).
 - Newest posted first.
 

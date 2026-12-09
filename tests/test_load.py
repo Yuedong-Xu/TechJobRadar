@@ -276,3 +276,91 @@ def test_an_empty_board_with_few_postings_counts_as_misses(db: psycopg.Connectio
     assert (result.outcome, result.missed) == ("loaded", 3)
     load_envelope(db, envelope([], hour=2))
     assert {status for _, status, _ in states(db)} == {"closed"}
+
+
+# --- simplify: one board (a SimplifyJobs list) that holds many employers ---
+
+
+def listing(number: int, company: str = "Acme Bank", active: bool = True) -> dict[str, Any]:
+    """A SimplifyJobs posting on Workday, with every field the connector checks."""
+    return {
+        "id": f"s{number}",
+        "title": "Data Engineering Intern",
+        "url": f"https://acmebank.wd3.myworkdayjobs.com/External/job/Toronto/Intern_R{number}",
+        "company_name": company,
+        "locations": ["Toronto, ON, Canada"],
+        "active": active,
+        "is_visible": True,
+        "date_posted": 1784073600,
+    }
+
+
+def simplify_envelope(listings: list[dict[str, Any]], *, hour: int = 0) -> dict[str, Any]:
+    """A landed file for the SimplifyJobs internships list, fetched `hour` hours after T0."""
+    fetched_at = T0 + timedelta(hours=hour)
+    return {
+        "run_id": new_run_id(fetched_at),
+        "company": "SimplifyJobs internships",
+        "source": "simplify",
+        "token": "Summer2027-Internships",
+        "url": "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json",
+        "fetched_at": fetched_at.isoformat(),
+        "status": "success",
+        "http_status": 200,
+        "job_count": len(listings),
+        "error": None,
+        "payload": listings,  # the whole file is the list
+    }
+
+
+def test_simplify_postings_keep_their_own_employer(db: psycopg.Connection) -> None:
+    load_envelope(db, simplify_envelope([listing(1, "Acme Bank"), listing(2, "Maple Insurance")]))
+
+    rows = db.execute(
+        "SELECT c.name, j.company_name FROM core.jobs AS j JOIN core.companies AS c"
+        " USING (company_id) ORDER BY j.job_id"
+    ).fetchall()
+
+    assert rows == [
+        ("SimplifyJobs internships", "Acme Bank"),
+        ("SimplifyJobs internships", "Maple Insurance"),
+    ]
+
+
+def test_loading_the_same_simplify_file_twice_leaves_identical_tables(
+    db: psycopg.Connection,
+) -> None:
+    file = simplify_envelope([listing(1), listing(2)])
+    load_envelope(db, file)
+    before = snapshot(db)
+
+    result = load_envelope(db, file)
+
+    assert result.outcome == "skipped"
+    assert snapshot(db) == before
+
+
+def test_a_simplify_posting_marked_closed_closes_after_two_runs(db: psycopg.Connection) -> None:
+    # SimplifyJobs keeps a closed posting in the file with active false. The connector leaves
+    # it out, so to the loader it is simply missing, and the usual two-miss rule applies.
+    load_envelope(db, simplify_envelope([listing(1), listing(2)], hour=0))
+    load_envelope(db, simplify_envelope([listing(1), listing(2, active=False)], hour=1))
+
+    assert states(db) == [("s1", "open", 0), ("s2", "open", 1)]
+
+    load_envelope(db, simplify_envelope([listing(1), listing(2, active=False)], hour=2))
+
+    assert states(db) == [("s1", "open", 0), ("s2", "closed", 2)]
+
+
+def test_other_sources_store_no_employer_of_their_own(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1)]))
+
+    assert db.execute("SELECT company_name FROM core.jobs").fetchall() == [(None,)]
+
+
+def test_a_corrected_employer_is_overwritten(db: psycopg.Connection) -> None:
+    load_envelope(db, simplify_envelope([listing(1, "Acme Bnak")], hour=0))
+    load_envelope(db, simplify_envelope([listing(1, "Acme Bank")], hour=1))
+
+    assert db.execute("SELECT company_name FROM core.jobs").fetchall() == [("Acme Bank",)]

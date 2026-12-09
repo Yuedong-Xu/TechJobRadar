@@ -62,6 +62,11 @@ def job_place(source: str, job: Any) -> Place:
         # "Canada" (hybrid) with the region "Ontario".
         regions = [get_path(address, "addressRegion") for address in addresses]
         return Place(strings(texts), strings(countries), _remote(job), strings(regions))
+    if source == "simplify":
+        # locations[] are tidy texts such as "Toronto, ON, Canada" or "Remote in Canada";
+        # there is no country or workplace field, so the texts decide everything.
+        locations = job.get("locations")
+        return Place(strings(locations if isinstance(locations, list) else []), (), None)
     return NOWHERE
 
 

@@ -34,10 +34,11 @@ CHANNEL = "telegram"
 
 # Open postings without a row for the channel, newest posted first. NOT EXISTS is an anti-join:
 # keep the postings for which no matching alert row exists. The column names are OpenJob's
-# fields, so each row becomes an OpenJob.
+# fields, so each row becomes an OpenJob. A simplify board holds many employers, so the
+# posting's own company_name comes first; on every other source the board is the employer.
 PENDING_JOBS = """
-    SELECT j.job_id, c.name AS company, j.title, j.location, j.url, j.posted_at,
-           j.in_canada, j.in_ontario, j.remote
+    SELECT j.job_id, COALESCE(j.company_name, c.name) AS company, j.title, j.location,
+           j.url, j.posted_at, j.in_canada, j.in_ontario, j.remote
     FROM core.jobs AS j
     JOIN core.companies AS c USING (company_id)
     WHERE j.status = 'open'
@@ -45,7 +46,7 @@ PENDING_JOBS = """
           SELECT 1 FROM ops.alerts_sent AS a
           WHERE a.job_id = j.job_id AND a.channel = %s
       )
-    ORDER BY j.posted_at DESC NULLS LAST, c.name, j.title, j.job_id
+    ORDER BY j.posted_at DESC NULLS LAST, company, j.title, j.job_id
 """
 
 RECORD_SENT = "INSERT INTO ops.alerts_sent (job_id, channel, sent_at) VALUES (%s, %s, %s)"
