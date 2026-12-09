@@ -340,20 +340,30 @@ receives mail after the confirmation link in AWS's first email is clicked.
 
 **Alarms.** `tjr-lambda-errors` was made in the console; the metric filters and the other
 three by `make create-alarms` (`aws/create-alarms.sh`), which also holds the first one so the
-whole set can be rebuilt. Every alarm emails both when it fires and when it recovers.
+whole set can be rebuilt. Each alarm emails once, when it fires; recovery sends nothing
+(changed 2026-12-05, see below).
 
 | Alarm | Metric | Fires when | Missing data |
 |---|---|---|---|
 | `tjr-lambda-errors` | `AWS/Lambda` `Errors`, all functions | ≥ 1 in 5 minutes: a crash, timeout or out-of-memory | not breaching: no run, no error |
-| `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in 5 minutes: a board failed, or an alert wasn't queued or sent | not breaching |
-| `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in 5 minutes | not breaching |
-| `tjr-no-load-3h` | `LoadsSucceeded`: load's `"lambda finished"` with `exit_code` 0 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
+| `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in **2 of the last 3 hours**: a board failed, or an alert wasn't queued or sent, more than once | not breaching |
+| `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in either of the last 2 hours | not breaching |
+| `tjr-no-load-3h` | `LoadsFinished`: load's `"lambda finished"`, exit code 0 or 1 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
 
 - The last alarm is the one that catches silence: a disabled schedule, or a fetch that never
   started, produces no error to count.
 - The filter patterns were checked with `aws logs test-metric-filter` against real log lines
   and edited copies, before the filters were created. JSON patterns skip non-JSON lines, so
   Lambda's own text copy of each log line is never counted twice.
+- **Changed on 2026-12-05** after a day of email (DEVLOG):
+  - Hourly periods for the hourly alarms. With 5-minute periods, an event at :06 each hour
+    turned the alarm to ALARM and, 5 quiet minutes later, back to OK, every hour. Looking at
+    the last 2 or 3 hours keeps it in ALARM while the event repeats.
+  - needs-a-look waits for 2 of 3 hours: a board failing once is usually the ATS briefly down.
+  - No recovery emails: they need no action.
+  - `LoadsFinished` replaced `LoadsSucceeded`, which counted exit code 0 only. Exit code 1
+    means "finished, but something needs a look"; counting only 0 made a suspicious empty
+    look like no run at all.
 - Costs nothing: CloudWatch includes 10 alarms and 10 custom metrics a month (4 and 3 used);
   SNS includes 1,000 emails.
 - **Rejected for now: a reconciliation alarm** (open postings stored ≠ the count the API
@@ -369,3 +379,23 @@ first move from INSUFFICIENT_DATA to OK, so one OK email can arrive before any f
 load (42 new postings, 39,959 open, 1 queued for an alert, 17 s); Scheduler started notify at
 22:15, which sent it to Telegram (2.5 s). `tjr-no-load-3h` returned to OK at 22:07, and
 `tjr-lambda-errors` 15 minutes after the forced failure.
+
+## 8. Three days unattended (2026-12-04 to 2026-12-08)
+
+From 2026-12-04 22:00 UTC to 2026-12-09 01:00 UTC, 99 hours:
+
+| Check | Result |
+|---|---|
+| Hourly runs | fetch, load and notify each ran every hour: none missing, none doubled, no crash |
+| Exit codes | notify always 0. load 1 for 21 hours (Nasdaq's suspicious empty). fetch 1 from 2026-12-06 06:00 UTC (Hankook Tire America's board answers 404) |
+| Database | every run loaded all 411 boards; about 40,000 open postings, with new and closed ones each hour |
+| Alarms | `tjr-lambda-errors` and `tjr-no-load-3h` silent after the fix; `tjr-run-needs-a-look` in ALARM since 2026-12-06 for Hankook |
+| Cost, excluding credits | about $0.52 a day, almost all RDS: about $16 a month, as PLAN.md §10 estimated |
+
+- **Nasdaq** (Greenhouse): 18 postings to 0 on 2026-12-05 05:05 UTC. Held as a suspicious empty
+  for 24 hours, then believed; its postings closed in the following runs. Its alarm emails led
+  to the 2026-12-05 alarm fix (DEVLOG).
+- **Hankook Tire America** (Greenhouse, `hankooktireamericacorp`): HTTP 404 every hour since
+  2026-12-06 06:00 UTC. A board that isn't found closes nothing (CLAUDE.md rule 3), so its
+  postings stay open in the database until it is dealt with. While it lasts,
+  `tjr-run-needs-a-look` stays in ALARM and can't email about a new problem of the same kind.
