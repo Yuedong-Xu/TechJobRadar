@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListSoAMissingKeyIs404",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET"
+    },
+    {
+      "Sid": "ReadConfigRawAndSentAlerts",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::BUCKET/config/*",
+        "arn:aws:s3:::BUCKET/raw/*",
+        "arn:aws:s3:::BUCKET/outbox-sent/*"
+      ]
+    },
+    {
+      "Sid": "QueueAlerts",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::BUCKET/outbox/*"
+    }
+  ]
+}

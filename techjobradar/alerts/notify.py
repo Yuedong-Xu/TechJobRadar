@@ -1,21 +1,23 @@
-"""Send each new matching posting once, and record it in ops.alerts_sent (CLAUDE.md rule 4).
+"""Alert each new matching posting once, recording it in ops.alerts_sent (CLAUDE.md rule 4).
 
-A posting is new until it has been sent: open, and without a row in ops.alerts_sent for the
-channel. So the first run sends every posting that matches today, later runs send only what
-appeared since, and a posting that closes and reopens is not sent again.
+A posting is new until it has been alerted: open, and without a row in ops.alerts_sent for
+the channel. So the first run alerts every posting that matches today, later runs alert only
+what appeared since, and a posting that closes and reopens is not alerted again.
 
-Each message is sent in one transaction:
+An alert goes out in two halves, joined by an outbox (alerts/outbox.py), because on AWS the
+database and the internet are reachable from different Lambdas (PLAN.md §2 decision 5):
 
-    BEGIN -> INSERT one row per posting in the message -> send the message -> COMMIT
+    queue_and_record: BEGIN -> INSERT the rows -> put the messages in the outbox -> COMMIT
+    deliver:          send each pending message, oldest first -> mark it sent
 
-- If the send fails, the transaction rolls back: the postings stay unsent, and the next run
-  sends them. No alert is lost.
-- If another run sends the same postings at the same moment, its INSERT waits for this
-  transaction to end, then fails on the primary key, so it doesn't send them a second time.
-- Exactly once is impossible with an outside service. If Telegram accepted a message but its
-  answer was lost, or the process died between that answer and COMMIT, the next run sends
-  the message again. The other order, COMMIT first and send after, would lose the alerts
-  instead whenever Telegram is down. For a job search, a rare duplicate is the smaller harm.
+- If a send fails, the message stays pending and the next delivery sends it. Its postings
+  are already recorded, so they are never queued twice. No alert is lost.
+- If another run queues the same postings at the same moment, its INSERT waits for this
+  transaction to end, then fails on the primary key before it puts anything in the outbox.
+- Exactly once is impossible with an outside service. A message is sent again if Telegram
+  accepted it but its answer was lost, if marking it sent failed, or if COMMIT failed after
+  the put. Every failure ends in a duplicate, never in a lost alert. For a job search, a
+  rare duplicate is the smaller harm.
 """
 
 from collections.abc import Callable
@@ -24,6 +26,7 @@ from datetime import datetime
 import psycopg
 from psycopg.rows import class_row
 
+from techjobradar.alerts.outbox import Outbox, Queued, item_name
 from techjobradar.alerts.rules import OpenJob
 from techjobradar.alerts.telegram import Message
 
@@ -54,21 +57,49 @@ def pending_jobs(conn: psycopg.Connection, channel: str = CHANNEL) -> list[OpenJ
         return cursor.execute(PENDING_JOBS, (channel,)).fetchall()
 
 
-def send_and_record(
+def queue_and_record(
     conn: psycopg.Connection,
-    message: Message,
-    send: Callable[[str], None],
+    outbox: Outbox,
+    messages: list[Message],
     *,
-    sent_at: datetime,
+    run_id: str,
+    queued_at: datetime,
     channel: str = CHANNEL,
 ) -> None:
-    """Record the message's postings as sent, and send it, in one transaction.
+    """Record every message's postings and put the messages in the outbox, in one transaction.
 
-    conn must be in autocommit mode (connect(autocommit=True)), so transaction() is a real
-    transaction. If send raises, the rows are rolled back and the error goes to the caller.
+    The order inside the transaction matters:
+
+        BEGIN -> INSERT every row -> put every message in the outbox -> COMMIT
+
+    - All INSERTs come first, so a run that clashes with another one queuing the same postings
+      fails on the primary key before it has put anything in the outbox.
+    - The messages are put before COMMIT. If a put fails, the rows roll back and the postings
+      stay pending for the next run. If COMMIT fails after the puts, the messages are delivered
+      anyway and the next run queues those postings again: a duplicate, never a lost alert.
+
+    conn must be in autocommit mode, so transaction() is a real transaction. The messages are
+    named <run_id>-001-<job_id>, -002-<job_id> and so on, so they are delivered in order.
     """
-    rows = [(job_id, channel, sent_at) for job_id in message.job_ids]
+    rows = [(job_id, channel, queued_at) for message in messages for job_id in message.job_ids]
     with conn.transaction():
         with conn.cursor() as cursor:
             cursor.executemany(RECORD_SENT, rows)
-        send(message.text)
+        for part, message in enumerate(messages, start=1):
+            outbox.put(item_name(run_id, part, message), message)
+
+
+def deliver(outbox: Outbox, send: Callable[[Queued], None]) -> int:
+    """Send every pending message in name order, marking each sent once send returns.
+
+    Stops at the first message send raises on, and the error goes to the caller: that message
+    and the ones after it stay pending for the next delivery, so they still go out in order.
+    Returns how many messages were sent. Needs no database, so it can run where only the
+    internet is reachable.
+    """
+    sent = 0
+    for item in outbox.pending():
+        send(item)
+        outbox.mark_sent(item.name)  # if this fails, the message is sent again: a duplicate
+        sent += 1
+    return sent

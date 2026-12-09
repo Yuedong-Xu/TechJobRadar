@@ -1,16 +1,16 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v4, November 2026 (adds dbt and Step Functions, plus optional Airflow and PySpark). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. The direction changed on 2026-11-30 (see below): a dashboard first, simple analysis, runs on demand. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Next: rework Steps 6–9 with the new direction, then start Step 6. Update this file whenever a decision changes.
+**Status:** draft v5, November 2026 (Steps 6–9 reworked on 2026-11-30: hourly on AWS first, then Workday, then the dashboard; Redshift, Tableau and dbt move to Stretch). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Steps 6–9 reworked on 2026-11-30 (see Direction below). Interviews are expected in December 2026, so v0.1 (Step 6) comes first. Step 6 built on 2026-12-04: fetch, load and notify run hourly on AWS (S3, RDS, four Lambdas from one image, EventBridge Scheduler, an S3 event), alerts reach my phone from AWS, and four CloudWatch alarms email me; a forced failure fired one. notify runs on a schedule at :15 instead of on each outbox item, because a new account allows only 10 concurrent Lambda executions. Step 6 done on 2026-12-08: 99 hours unattended from 2026-12-04 22:00 UTC, every hourly fetch, load and notify ran, none missing or doubled, no crash; real alerts reached my phone; about $0.52 a day, in line with §10. Two real board changes on the way: Nasdaq's Greenhouse board emptied (a suspicious empty, believed after 24 hours) and exposed noisy alarms, fixed to one email per incident; Hankook Tire America's board returns 404 since 2026-12-06. Next: Step 7. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
-TechJobRadar is a personal job-market data platform. Every hour it pulls open postings from the public job-board APIs of a watchlist of companies, standardizes them into one schema, and records each posting's lifecycle: when it opened, what changed, and when it closed. It alerts me within the hour when a new posting matches what I'm looking for. Once a day it analyses the market: which skills are in demand, what salary ranges are posted, and how long roles stay open.
+TechJobRadar is a personal job-market data platform. Every hour, on AWS, it pulls open postings from the public job-board APIs of a watchlist of companies, standardizes them into one schema, and keeps each posting's current state: open or closed, and when it was first and last seen. It alerts me within the hour when a new posting matches what I'm looking for. A dashboard shows the postings open right now, with simple counts by company, location and workplace type.
 
 ## Why it exists
 
 - **I use it myself.** I'm looking for data engineering and backend internships in Toronto.
 - **The data is real.** Every posting comes from official public APIs, not simulated data.
-- **It must run on a schedule.** A posting disappears from the API when it closes, so history only exists if the pipeline captured it at the time. History starts the day the pipeline starts, which is a reason to deploy early.
+- **It runs on its own.** Alerts are only useful if they arrive within the hour, laptop on or off, so the pipeline runs hourly on AWS. It runs until my interviews at least, and I switch it off when I choose.
 
 ## Steps at a glance
 
@@ -21,20 +21,21 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 ✅ | Remember: load into PostgreSQL, compare with the last run, keep each posting's current state and mark it open or closed (no history) | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
 | 5 ✅ | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
-| 6 | Automate on AWS: hourly fetch, daily discovery, alarms, README. This is v0.1, the version I apply with | It runs for three days with my laptop off | Phase 2 |
-| 7 | Market analytics: extract skills, role, seniority and salary; build the daily and weekly metric tables with dbt | Every question in §4.1 can be answered with one query | Phase 3 |
-| 8 | Warehouse and BI: Redshift Serverless for analytics (same dbt project), a Step Functions chain for the daily load, Tableau over ODBC, plus a Python ODBC check | A Tableau dashboard reads live from Redshift through the ODBC driver | Phase 3 |
-| 9 | Web app: Figma wireframes → React + FastAPI, deployed on AWS | The live site matches the wireframes and shows real data | Phase 4 |
-| 10 | More sources: SmartRecruiters, Workable, and Workday for the banks if confirmed | Each new source is added without changing core code | Phase 4 |
+| 6 ✅ | Run hourly on AWS: S3, RDS, three Lambdas, EventBridge Scheduler, CloudWatch alarms, README and runbook. This is v0.1, the version I apply with | It runs for three days with my laptop off, and a real alert reaches my phone | Phase 2 |
+| 7 | Workday: fetch the banks and other large employers that use it | Their postings reach the database and the alerts; a change in Workday's format fails loudly | Phase 3 |
+| 8 | Dashboard: React + FastAPI reading RDS, deployed on AWS, with three pages (Jobs, Market, Health) and simple counts | The live site shows current postings, and its counts match a hand-written query | Phase 3 |
+| 9 | More sources: SmartRecruiters and Workable | Each new source is added without changing core code | Phase 4 |
 
-**Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, do Step 10 right after Step 6. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Step 10's Workday part comes right after Step 6.
+**Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, fetch Workday right after the AWS step. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Workday is Step 7, right after Step 6.
 
 **Direction (decided 2026-11-30).**
-- The goal is a dashboard of the postings open right now, plus alerts.
+- The goal is hourly alerts plus a dashboard of the postings open right now.
+- It runs hourly on AWS, laptop on or off, until my interviews at least (expected December 2026). I switch it off when I choose. The schedule can be paused without deleting anything.
 - The database keeps only each posting's current state, with no history.
-- Market analysis is secondary and stays very simple: counts computed from the current postings.
-- TechJobRadar runs on demand (`make run` when I want it), not as a continuously operated service, because the budget is small.
-- Steps 6–9 still assume hourly runs on AWS, Redshift and Tableau. Rework them with this direction before starting Step 6.
+- Market analysis is secondary and stays very simple: counts computed from the current postings (§4.1).
+- Order: AWS first (it makes alerts hourly and is the experience the co-op asks for), then Workday, then the dashboard, which reads the database on AWS from day one.
+- Redshift, Tableau, ODBC, dbt and Step Functions move to Stretch. The data is about 40,000 rows and the analysis is simple counts, so PostgreSQL is enough; a warehouse would add cost and a second copy of the data for no new answer.
+- Cost: about $15 a month, mostly RDS (§10). A new AWS account's Free plan credits should cover the first months.
 
 **Every step follows the same loop:** new Claude Code conversation → plan mode → I approve → build and test → commit → summary for me.
 
@@ -51,7 +52,7 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 | 4 | Workable public jobs endpoint | Public, no key | Confirm the exact endpoint when onboarding and document it in `docs/sources.md`. |
 | 1 | YC companies via the yc-oss directory | Public JSON copy of the YC company directory | A seed for the discovery job (§1.1): find YC companies that are hiring, then poll their own ATS board. Work at a Startup itself has no official API; don't scrape it. |
 | 5 | Adzuna API | Free developer key | Aggregator with broader coverage (larger employers); requires cross-source dedup |
-| 4 | Workday career sites (for the banks, if discovery confirms they use it) | No official API | Unofficial; a few target employers only, daily at most; expect it to break |
+| 3 | Workday career sites (for the banks and other large employers that use it) | No official API | Unofficial; a few target employers only, daily at most; expect it to break. Step 7 checks its terms before building |
 
 **Phase 0:** verify every endpoint and parameter against current docs before writing code that depends on it.
 
@@ -60,11 +61,11 @@ TechJobRadar is a personal job-market data platform. Every hour it pulls open po
 - Call list endpoints every hour, and fetch a posting's detail only when it is new or changed (§4).
 - Send a User-Agent that names the project and gives a contact email.
 - Back off on 429 and 5xx responses.
-- Never republish full job descriptions. The web app shows title, company, location, extracted skills, salary, and a link to the original posting.
+- Never republish full job descriptions. The dashboard shows title, company, location, workplace type, and a link to the original posting.
 
 ### 1.1 Finding companies: the discovery job
 
-The watchlist should grow to a few hundred companies quickly, without copying lists by hand. One bulk run bootstraps the pool; after that, a daily discovery job processes only new or changed seeds. Candidates that pass the auto-approval rules are tracked right away; the rest wait for my review. This is the "connect potential new partners" task in miniature.
+The watchlist should grow to a few hundred companies quickly, without copying lists by hand. One bulk run bootstraps the pool; after that, discovery runs on my laptop when I add seeds, at most once a day, and processes only new or changed seeds. It stays local (decided 2026-11-30): new companies come from new seeds, not from running more often. Step 6 uploads the watchlists to S3 for the hourly fetch. Candidates that pass the auto-approval rules are tracked right away; the rest wait for my review. This is the "connect potential new partners" task in miniature.
 
 **Seeds,** highest priority first (details in `docs/sources.md`):
 - My own curated Canada list: about 100 company names in `config/seeds.yaml`. Step 3 decided against looking up a careers page for every name: the other sources are links already. Of the 69 names Step 2 couldn't find, 5 turned up under other tokens through the other sources, 15 use Workday, 13 use other systems, and 35 are unknown.
@@ -90,29 +91,34 @@ When several sources name the same board, or the same company for name-only seed
 ## 2. Architecture
 
 ```
-EventBridge Scheduler (hourly)
+EventBridge Scheduler (hourly; pause it to switch TechJobRadar off)
         |
         v
 Lambda "fetch" (no VPC) ---> each tracked board's public API
-        |  raw JSON, one object per company per run
+        |  raw JSON, one gzip file per company per run   (watchlists read from S3 config/)
         v
 S3 raw/ ------(S3 event)------> Lambda "load" (in VPC; S3 via gateway endpoint)
                                 parse -> standardize -> upsert -> close missing
                                         |
                                         v
                                 RDS PostgreSQL
-                                schemas: raw / staging / core / mart / ops
+                                schemas: core / mart / ops
                                         |
                                         |  new jobs matching my alert rules
                                         v
-                                S3 alerts/ --(S3 event)--> Lambda "notify" (no VPC)
-                                                           -> email (SNS) or Telegram
+                                recorded in ops.alerts_sent + S3 outbox/ -> Lambda "notify" -> Telegram
 
-Daily:   refresh marts (skills, salaries, time-to-close) -> FastAPI -> React
+Step 8:  React (S3 + CloudFront) -> FastAPI -> RDS (core, mart views)
 Always:  CloudWatch Logs -> metric filters -> alarms -> SNS email
+Laptop:  discovery (when I add seeds) -> upload watchlists to S3 config/
 ```
 
-**Local first.** The same code runs on a laptop with Docker PostgreSQL before anything moves to AWS.
+**Local first.** The same code runs on a laptop with Docker PostgreSQL before anything moves to AWS, and the laptop stays where code is written and tested.
+
+**Open for Step 6's plan.** Both are checked against the AWS docs before building:
+- ~~"notify" needs both the database and the internet.~~ Solved by the outbox (decision 5): "load" queues to S3, "notify" delivers without the database.
+- ~~"notify" runs on each new `outbox/` item, with reserved concurrency 1.~~ A new account allows only 10 concurrent Lambda executions and none can be reserved, so "notify" runs only on a schedule, at 15 minutes past each hour, after fetch (about 6 minutes) and load (about 20 seconds). One schedule means one delivery at a time, and a failed message is retried the next hour (decided 2026-12-04).
+- A full fetch of 411 boards must fit in Lambda's 15-minute limit; if it doesn't, split the run by source.
 
 ### Design decisions
 
@@ -129,7 +135,7 @@ The data is small: thousands to tens of thousands of rows. A separate serving st
 **3. Store the current state only (decided 2026-11-30).**
 - PostgreSQL keeps one row per posting with its latest fields, and marks a posting that disappears as closed. There are no versions or change events.
 - Raw responses are stored gzip-compressed (`.json.gz`, 7–19× smaller; a 411-board run is about 51 MB) for debugging and reloading.
-- The raw files are the only history: kept locally, and in S3 with a 30-day expiry if Step 6 uses AWS.
+- The raw files are the only history: kept locally, and in S3 for 7 days from Step 6 (enough to debug or reload a recent run, and about 9 GB).
 - Storing only the current state is small: 39,965 postings take 23 MB.
 
 **4. Three Lambdas, with S3 as the bridge.**
@@ -138,13 +144,15 @@ A Lambda inside a VPC can't reach the internet or most AWS APIs without a NAT ga
 - "load" (writes to RDS) runs inside the VPC.
 - S3 connects them through a free gateway endpoint and S3 events.
 
-**5. Alerts are idempotent (built in Step 5, `docs/alerts.md`).**
+**5. Alerts are idempotent, through a transactional outbox (Step 5; outbox in Step 6, `docs/alerts.md`).**
 - Each posting is alerted at most once per channel. `ops.alerts_sent` records every alert, and its primary key (job_id, channel) refuses a second one.
-- Each Telegram message is sent in one transaction: insert its postings' rows, send, commit.
-  - A failed send rolls back, so the next run sends those postings.
-  - A second run at the same moment fails on the primary key before it sends.
-- Exactly once isn't possible with an outside service. If Telegram accepted a message but its answer was lost, the next run sends it again.
-- Committing first and sending after would lose alerts whenever Telegram is down. A rare duplicate is the smaller harm.
+- Step 5 sent each message inside its transaction. On AWS that needs one Lambda with both the database and the internet, so Step 6 splits it in two (decided 2026-12-02):
+  - **queue** ("load", in the VPC): one transaction inserts the rows, puts the messages in the outbox (S3 `outbox/`; `data/outbox/` locally), then commits.
+  - **deliver** ("notify", outside the VPC): sends each pending message oldest first, and marks it sent only after Telegram accepted it. A failed one stays pending for the next delivery.
+  - A second run at the same moment fails on the primary key before it puts anything.
+  - Rejected: IPv6 egress from the VPC, because not every job board may answer over IPv6.
+- Exactly once isn't possible with an outside service. Every failure (a lost answer, a failed mark-sent, a failed COMMIT after the put) ends in a duplicate, never a lost alert. A rare duplicate is the smaller harm.
+- `sent_at` means queued, not accepted (migration 0005).
 
 ---
 
@@ -161,7 +169,9 @@ Built in Steps 4 and 5 (`sql/migrations/`, where every column is described):
 A new column fills itself on the next run, because every load overwrites the postings it sees. Step 5's location columns fill that way.
 
 Added only when a step needs them:
-- `ops.ingestion_runs`, `ops.dq_results`, `core.company_candidates`, a skills dictionary and mart views, if the reworked later steps still need them. For now the raw files and JSON logs record every fetch and load.
+- `mart` views for the dashboard's counts (Step 8).
+- `ops.ingestion_runs`, only if the Health page or an alarm needs more than the JSON logs and `core.companies` give. For now the raw files and JSON logs record every fetch and load.
+- Not planned: `ops.dq_results`, `core.company_candidates`, a skills dictionary.
 
 ---
 
@@ -172,7 +182,7 @@ Added only when a step needs them:
 - **Closing rule.** A posting is closed only after it is missing from two consecutive *successful* runs of that company. A failed or not_found run never closes anything, and doesn't count. `core.jobs.missed_runs` counts the misses; seeing the posting again resets it.
 - **Suspicious empty.** If a company had five or more open postings and suddenly returns zero:
   - the load logs a warning, reports "Needs a look", exits with 1, and closes nothing;
-  - if the board is still empty 24 hours after the first empty response, the empty is believed, and its postings start counting misses (decided 2026-11-30). With on-demand runs, 24 hours usually pass between two runs.
+  - if the board is still empty 24 hours after the first empty response, the empty is believed, and its postings start counting misses (decided 2026-11-30). With hourly runs, that is about 24 runs in a row that came back empty.
 - **Reopen.** If a closed posting's source_job_id comes back, the posting is open again.
 - **Changes.** A posting's fields are overwritten on every run. What changed is not recorded (decided 2026-11-30).
 - **Idempotent loads.** Each raw file is loaded in one transaction. A file whose run, or a later one, is already loaded for its board is skipped, so loading a file twice changes nothing. Every stored time comes from the file's fetch time, never the clock.
@@ -183,14 +193,9 @@ Added only when a step needs them:
     - Then it reads the location texts, including Greenhouse's offices, which the stored location leaves out.
     - City and province columns wait until a step needs them.
   - Employment type and seniority: derive from structured fields first, then from the title.
-- **Salary.**
-  - Use structured compensation fields where they exist (for example, Ashby); otherwise parse the description text.
-  - Keep the raw text alongside the parsed values.
-  - Normalize to an annual amount only under a documented assumption (for example, hourly × 2,080), and flag the result as converted.
-  - Report how many Ontario postings show no pay range. Do not label any employer as non-compliant, since company size is unknown.
-- **Skills.**
-  - A dictionary in `skills.yaml` with word-boundary matching, plus explicit special cases: Go, R, C#, C++, .NET, and Java vs JavaScript.
-  - Measure precision and recall on a hand-labelled sample of 50 postings, and record the numbers in the docs.
+- **Salary and skills: Stretch (decided 2026-11-30).** If they're ever built:
+  - Salary uses structured compensation fields first, keeps the raw text, and converts to annual only under a documented, flagged assumption.
+  - Skills use a word-boundary dictionary, with precision measured on a hand-labelled sample.
 - **Alert rules (`config/alerts.yaml`, built in Step 5; see `docs/alerts.md`).**
   - A posting is sent when all four hold:
     - its title contains one of `roles`;
@@ -200,41 +205,30 @@ Added only when a step needs them:
   - For now (decided 2026-11-30): co-op and intern tech roles in Ontario or remote for Canada, and no remote roles outside Canada. That matched 32 open postings.
   - "New" means not sent yet. The first run sends every posting that matches today, and a rule change sends the postings that start matching.
 - **Resilience.** Timeouts on every request; exponential backoff with jitter; a per-source concurrency limit. A failing source is marked failed for the run and never blocks the others.
-- **Reconciliation.** After each load, the open postings stored as seen in a run must equal the valid postings the API returned. Postings missed once stay open, so they are not counted. Checked by hand on 2026-11-30: all 411 boards matched. Not automated yet.
-- **Data-quality rules.**
-  - Required fields are present.
-  - URLs are valid.
-  - The location parse rate stays above a threshold.
-  - salary_min ≤ salary_max.
-  - No duplicate (source, source_job_id).
-  - Freshness: every active company has a successful run within the last 3 hours.
-  - Daily volume is checked against the trailing 7-day median (warning only).
+- **Reconciliation.** After each load, the open postings stored as seen in a run must equal the valid postings the API returned. Postings missed once stay open, so they are not counted. Checked by hand on 2026-11-30: all 411 boards matched. Automated in Step 6: a mismatch is logged and raises an alarm.
+- **Data-quality rules** (Step 6 keeps only these):
+  - Required fields are present (already enforced: rows without them are logged with the reason).
+  - No duplicate (source, source_job_id) (already enforced by a unique key).
+  - Freshness: a successful run within the last 3 hours, or an alarm fires.
 
 ### 4.1 Market analytics
 
-**Being simplified (decided 2026-11-30):** analysis is secondary and must stay simple. When Steps 7–8 are reworked, this list shrinks to simple counts from the current postings: by company, location and workplace type, and new this week from `first_seen_at`.
-
-The marts must answer these questions:
+**Simple counts from the current postings only (decided 2026-11-30).** Built in Step 8 as plain SQL views in the `mart` schema, shown on the dashboard's Market page:
 
 | Question | Metric |
 |---|---|
-| Which skills are most in demand? | Share of open postings that mention each skill, overall and by role category |
-| Which skills are rising? | Week-over-week and 4-week change in that share |
-| Which kinds of job are growing? | Open and new postings per week by role category: data engineering, analytics engineering, data science / ML, backend, full-stack, frontend, cloud / DevOps, other |
-| Where are the jobs? | Open postings by location: Toronto / GTA, rest of Ontario, other provinces, remote-Canada |
-| What level are they? | Open postings by seniority: intern / co-op, new grad / junior, mid, senior and above |
-| Which industries are hiring? | Open postings by seed category (banks, fintech, Canadian tech, US tech, and so on) |
-| Who is hiring most? | Top companies by new postings this month; companies that started or stopped hiring |
-| What does it pay? | Median, 25th and 75th percentile of the posted-range midpoint, by role category × seniority × location; share of postings with a pay range |
-| How long do roles stay open? | Median days from first seen to closed, by role category and company; reposted roles |
-| Which skills go together? | Most common skill pairs within each role category |
-| What's open for me? | Open intern and co-op roles that match my alert rules, and how many are new this week |
+| Who is hiring most? | Open postings by company, top 20 |
+| Where are the jobs? | Open postings in Ontario, in the rest of Canada, remote for Canada, and outside Canada (`in_canada`, `in_ontario`, `remote`) |
+| Remote or not? | Open postings by workplace type: remote, hybrid, onsite, not stated |
+| What's new? | Postings first seen in the last 7 days |
+| What's open for me? | Open postings that match my alert rules, and how many are new this week |
+
+Skills, salaries, seniority, role categories, trends and time-to-close are not built: they need extraction or history. They move to Stretch.
 
 **Metric rules** (written out in `docs/metrics.md`):
-- Shares and rates are total numerator ÷ total denominator, never an average of per-group rates.
-- Salaries use medians and percentiles, not means. Hourly pay is converted only under the documented assumption and flagged.
+- Shares are total numerator ÷ total denominator, never an average of per-group rates.
 - A number is shown only when it rests on at least 10 postings; smaller groups show "not enough data".
-- Weeks run Monday to Sunday. A posting counts as new in the week of its first_seen_at.
+- "New this week" means first_seen_at in the last 7 days.
 - Applicant counts aren't available from public job-board APIs, so they are not tracked.
 
 ---
@@ -272,83 +266,70 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - A posting removed from a fixture closes only after two successful runs.
 - An empty response with a previous count of 5 or more closes nothing and raises an alert.
 
-### Phase 2 — AWS, then v0.1 (Dec 1–6)
+### Phase 2 — AWS, then v0.1 (Step 6, Dec 1–7)
 
 **Build:**
-- AWS Budgets alert first.
-- S3 (`raw/` and `alerts/`, with lifecycle rules).
-- Three Lambdas as container images.
-- EventBridge Scheduler: fetch hourly, discovery daily.
-- RDS PostgreSQL.
+- A new AWS account on the Free plan, then an AWS Budgets alert before any other resource. Check first that the Free plan covers every service below.
+- Region `ca-central-1` (decided 2026-11-30): about $1 a month more than `us-east-1` for RDS, and the data stays in Canada.
+- Sign-in: root is used only for billing settings, with MFA. Daily work uses the IAM user with MFA, and the CLI signs in with `aws login` (temporary credentials, no long-lived access keys). Done on 2026-11-30, together with a $20 monthly budget.
+- S3 (`raw/` with a 7-day lifecycle rule; `config/` for the watchlists and alert rules).
+- Four Lambdas from one arm64 container image (fetch, load, notify, migrate; `techjobradar/aws/handlers.py`, built 2026-12-02). "migrate" is invoked by hand: RDS isn't reachable from the laptop.
+- Alerts go through a transactional outbox (§2 decision 5): "load" queues to S3 `outbox/`, "notify" delivers. "notify" runs hourly at :15, so two deliveries never run at once (§2).
+- EventBridge Scheduler: fetch hourly, notify at 15 minutes past each hour. Pausing the schedule switches TechJobRadar off without deleting anything.
+- RDS PostgreSQL: the smallest instance, single-AZ, not publicly accessible.
+- `make upload-config` uploads the watchlists and alert rules from my laptop to S3; `make deploy` pushes the image to ECR and updates the functions; `make lambda-try` runs the image locally.
 - SSM Parameter Store for the "notify" Lambda's secrets; encrypted environment variables (or RDS IAM auth) for "load", since SSM isn't reachable from inside the VPC without paid endpoints.
-- CloudWatch metric filters and alarms → SNS: failed runs, suspicious empties, and no successful run in 3 hours.
-- Docs: README, `docs/runbook.md`.
+- CloudWatch metric filters and alarms → SNS email: crashes, runs that need a look, suspicious empties, and no successful load in 3 hours. A reconciliation alarm waits until something computes the count (decide after the 3-day run).
+- Docs: README (architecture, what's real, how to switch it off), `docs/runbook.md`, `docs/data-dictionary.md`.
 
-**Learn:** IAM roles and least privilege, Lambda packaging, VPC basics (and why this design avoids NAT), S3 events, EventBridge, CloudWatch alarms.
+**Learn:** AWS accounts and billing, IAM roles and least privilege, Lambda packaging, VPC basics (and why this design avoids NAT), S3 events, EventBridge, CloudWatch alarms. Each AWS piece is built in a small step and explained before the next.
 
 **Done when:**
-- It runs unattended for three days.
-- A real alert reaches my phone.
+- It runs unattended for three days with my laptop off.
+- A real alert reaches my phone from AWS.
 - A forced failure triggers an alarm email.
 - The runbook covers every alarm.
+- The Budgets alert is set, and the month's forecast matches §10.
 
-### Phase 3 — Market analytics, warehouse and BI (Steps 7–8)
+### Phase 3 — Workday and the dashboard (Steps 7–8, Dec 8–20)
 
-**Build (Step 7, analytics):**
-- Skill, role-category, seniority and salary extraction, with skill precision measured on the labelled sample.
-- Daily and weekly marts built with dbt (staging → intermediate → marts), with dbt tests (unique, not null, accepted values, relationships) and dbt docs for lineage. They answer every question in §4.1 and follow the metric rules.
-- A daily digest email and a weekly market summary.
-- Indexes and a materialized view for the slowest mart query, with EXPLAIN ANALYZE before and after.
+**Build (Step 7, Workday):**
+- Check Workday's terms and how its career sites answer before writing code. If the terms forbid automated access, stop and tell me.
+- A Workday connector behind the same base interface, for the target employers discovery found on Workday. Poll daily at most.
+- A change in Workday's format fails loudly instead of silently loading nothing.
 
-**Build (Step 8, warehouse and BI):**
-- A daily export of the core tables from PostgreSQL to S3 as Parquet.
-- Redshift Serverless on the free trial. Load with `COPY` from S3 into staging tables, then `MERGE` into the main tables. Put sort keys on date columns, and rebuild the marts in Redshift. PostgreSQL stays the operational database; Redshift is the analytics warehouse.
-- The same dbt project runs against Redshift by switching its target.
-- An AWS Step Functions state machine runs the daily chain: export to S3 → `COPY` → `MERGE` → `dbt run` → `dbt test`, with an alarm on failure. dbt runs as a Lambda container image, or as a small Fargate task if Lambda's limits get in the way.
-- ODBC: install the Amazon Redshift ODBC driver, set up a DSN, and prove it works with a small `pyodbc` script that queries the marts.
-- Tableau Desktop (free edition) connected to Redshift through the ODBC driver, with two dashboards:
-  - a market dashboard (skills, role trends, locations, salaries);
-  - a pipeline-health dashboard.
-- Screenshots and a short screen recording in the README, since this edition can't publish to Tableau Public.
-- Optional: Excel reading a mart through the same DSN; a public Tableau Public version fed from a daily Google Sheets export.
+**Build (Step 8, dashboard):**
+- A rough Figma wireframe for each page, so the README can show the design next to the page.
+- Three pages in React + Vite:
+  - Jobs: open postings with filters (Canada, Ontario, remote, intern / co-op, new grad, new this week, keyword) and a link to the original posting;
+  - Market: the simple counts in §4.1;
+  - Health: each board's latest run, failed boards and suspicious empties.
+- FastAPI serving read-only JSON from RDS through psycopg (no ORM: a few read-only queries don't need one).
+- The `mart` views for the Market page, as a migration in `sql/`.
+- Deployment: React on S3 + CloudFront; FastAPI as a Lambda in the VPC. Check the cost before choosing.
+- The page shows only title, company, location, workplace type and a link (hard rule 6).
 
-**Learn:** text extraction and how to measure it; SQL window functions, percentiles, materialized views and query plans; dbt; columnar warehouses, `COPY` / `MERGE` and sort keys; workflow orchestration with Step Functions; ODBC drivers and DSNs; Tableau.
-
-**Done when:**
-- Every §4.1 question has a query, a chart, and a number that matches a hand check.
-- A Tableau dashboard reads live from Redshift through ODBC.
-- The slow query has a recorded before and after.
-- `dbt test` passes in CI and in the daily chain.
-
-### Phase 4 — Web app and more sources (Steps 9–10)
-
-**Build (Step 9, web app):**
-- Figma wireframes for four pages:
-  - New jobs (filters, link to apply);
-  - Companies (activity over time);
-  - Market (skills, roles, locations, salaries);
-  - Pipeline monitor (run history, source health, errors).
-- React (TypeScript if comfortable) built from the wireframes, with FastAPI serving the marts.
-- Deployment: frontend on S3 + CloudFront, backend as a container, and a live URL in the README.
-- The README shows each wireframe next to its finished page.
-
-**Build (Step 10, more sources):**
-- SmartRecruiters and Workable, onboarded using the `add-source` skill and `docs/adding-a-source.md`.
-- Workday for the banks, if discovery confirmed they use it. The endpoints are unofficial: poll daily at most, and expect breakage.
-
-**Learn:** turning a design into components, API design, React data fetching, static hosting and CDNs, deploying containers.
+**Learn:** web APIs and FastAPI, React components and data fetching, SQL views, static hosting and CDNs.
 
 **Done when:**
-- The live site matches the wireframes and shows real data.
-- SmartRecruiters and Workable were added without changing core code.
-- If Workday is added, a change in its page format fails loudly instead of silently loading nothing.
+- Workday postings reach the database and the alerts.
+- The live site shows current postings, and its counts match a hand-written query.
+
+### Phase 4 — More sources (Step 9)
+
+**Build:** SmartRecruiters and Workable, onboarded using the `add-source` skill and `docs/adding-a-source.md`.
+
+**Done when:** both were added without changing core code.
 
 ### Phase 5 — Stretch (only if time)
 
+- Redshift and Tableau, for the co-op's stack: load a snapshot of the current postings into Redshift Serverless with `COPY`, and build one Tableau dashboard over ODBC. Use the $300 trial, check whether a Free plan account can use it, and delete the workgroup when done.
+- dbt for the `mart` views, once there are more than a few.
+- Skills, salary, seniority and role-category extraction.
 - Adzuna, with cross-source dedup (the same role found via the aggregator and via the company's own board).
 - Infrastructure as code (Terraform or AWS SAM) for everything built by hand in Steps 6 and 8.
-- Airflow running locally in Docker, with one DAG that mirrors the Step Functions chain, to learn the most widely used orchestrator.
-- A PySpark version of one mart, run locally, to compare with the SQL version.
+- Airflow running locally in Docker, to learn the most widely used orchestrator.
+- A PySpark version of one count, run locally, to compare with the SQL version.
 
 ---
 
@@ -359,17 +340,17 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 | Connect new partners | Each ATS is a partner; SmartRecruiters and Workable are real onboardings; the discovery job finds new companies to connect |
 | Standardize transformation logic across partner APIs | One job schema from three or more different JSON shapes |
 | Reusable modules for onboarding | Connector base class, `adding-a-source.md`, `add-source` Claude Code skill |
-| Onboard partners without APIs | YC via directory discovery; optional Workday |
-| Daily monitoring, error handling, alerts | `ops.ingestion_runs`, suspicious-empty detection, CloudWatch alarms |
-| Data-quality checks | DQ rules and reconciliation every run |
-| SQL optimization | Indexes and a materialized view, measured before and after |
-| Dashboards validated against source | Pipeline monitor; stored open count = API count |
-| Documentation | Runbook, data dictionary, metric definitions, dbt docs, source docs, ADRs |
-| Ingestion into Redshift; Redshift table design | Step 8: `COPY` / `MERGE`, sort keys, marts rebuilt in Redshift |
-| Connect to external databases over ODBC | Step 8: Redshift ODBC driver, DSN, Python check, Tableau over ODBC |
-| Update Tableau dashboards with new KPIs | Step 8: market and pipeline-health dashboards |
-| Translate design mockups into working code | Step 9: Figma wireframes → React, shown side by side in the README |
-| Write and deploy web applications; React calling a backend API | Step 9: React + FastAPI on AWS with a live URL |
+| Onboard partners without APIs | YC via directory discovery; Workday (Step 7) |
+| Daily monitoring, error handling, alerts | Hourly runs on AWS, suspicious-empty detection, CloudWatch alarms, runbook (Step 6) |
+| Data-quality checks | Required fields, unique keys, freshness, and reconciliation every run |
+| SQL optimization | Indexes for the dashboard's queries, with EXPLAIN ANALYZE before and after (Step 8, if a query is slow) |
+| Dashboards validated against source | Health page; stored open count = API count |
+| Documentation | Runbook, data dictionary, metric definitions, source docs, ADRs |
+| Ingestion into Redshift; Redshift table design | Stretch only: a snapshot loaded with `COPY` |
+| Connect to external databases over ODBC | Stretch only: Tableau over the Redshift ODBC driver |
+| Update Tableau dashboards with new KPIs | Stretch only: one Tableau dashboard |
+| Translate design mockups into working code | Step 8: Figma wireframes → React, shown side by side in the README |
+| Write and deploy web applications; React calling a backend API | Step 8: React + FastAPI on AWS with a live URL |
 
 ---
 
@@ -391,25 +372,21 @@ techjobradar/
 │   ├── seeds.example.yaml       # discovery seeds; the real seeds.yaml is gitignored
 │   ├── seed_links.example.txt   # links found by search; the real seed_links.txt is gitignored
 │   ├── discovery.yaml           # auto-approval rules and the lists discovery reads
-│   ├── watchlist.auto.yaml      # boards approved by rule; written by discovery, gitignored
-│   └── skills.yaml
+│   └── watchlist.auto.yaml      # boards approved by rule; written by discovery, gitignored
 ├── techjobradar/
-│   ├── connectors/              # greenhouse.py, lever.py, ashby.py, smartrecruiters.py, workable.py, base.py
+│   ├── connectors/              # greenhouse.py, lever.py, ashby.py, workday.py, smartrecruiters.py, workable.py, base.py
 │   ├── discovery/               # seed sources, merging, token probing, approval, candidates
-│   ├── normalize/               # location (the Canada check), employment type, salary, skills
+│   ├── normalize/               # location (the Canada check)
 │   ├── load/                    # load raw files into current state; closing rule
-│   ├── quality/                 # DQ rules + reconciliation
+│   ├── quality/                 # reconciliation and freshness checks
 │   ├── alerts/                  # rules (matching), telegram (messages), notify (send once)
 │   ├── ops/                     # runs, logging
 │   └── cli.py
-├── sql/                         # numbered migrations + mart views
-├── dbt/                         # dbt project: staging, intermediate, marts (Step 7)
-├── warehouse/                   # Redshift DDL, COPY / MERGE scripts (Step 8)
-├── bi/                          # Tableau workbook and screenshots (Step 8)
-├── design/                      # Figma wireframe exports (Step 9)
-├── aws/                         # Lambda handlers and Dockerfiles
-├── backend/                     # FastAPI (Phase 3)
-├── frontend/                    # React (Phase 3)
+├── sql/                         # numbered migrations, including the mart views (Step 8)
+├── design/                      # Figma wireframe exports (Step 8)
+├── aws/                         # Dockerfile, deploy and local-try scripts (Step 6); handlers in techjobradar/aws/
+├── backend/                     # FastAPI (Step 8)
+├── frontend/                    # React (Step 8)
 ├── tests/fixtures/              # saved API responses
 ├── scripts/                     # one-off checks, such as api_samples.sh
 ├── data/                        # gitignored: raw/, discovery/, logs/, samples/
@@ -441,7 +418,7 @@ techjobradar/
 
 - Plan mode first for every phase.
 - One feature per branch, small commits, PR descriptions with test evidence.
-- Learning mode for the diff and closing logic, salary parsing, and skill matching.
+- Learning mode for the diff and closing logic, and for each new AWS service in Step 6.
 - **Skill:** `.claude/skills/add-source/`
 - **Subagent:** `.claude/agents/data-reviewer.md`, which checks for silent row loss, missing tests, and unsafe closing logic.
 - **Hooks:** ruff after Python edits (`.claude/hooks/ruff-check.sh`). pytest runs at the end of each small step instead, because it is slow and needs the database. Permission rules block reading and editing `.env`; the personal config files stay readable, by decision.
@@ -454,21 +431,45 @@ techjobradar/
 - No NAT gateway.
 - S3 lifecycle rules on `raw/`.
 - One small single-AZ RDS instance.
-- Hourly Lambdas at this size cost close to nothing.
-- Redshift only from Step 8, on the free trial. Set a reminder before the trial ends, and delete the workgroup when done.
+
+**Expected monthly cost** (ca-central-1 on-demand prices from the AWS Price List API, checked 2026-11-30; usage from the 2026-11-30 runs: about 51 MB of raw data and 350 KB of logs per hourly run, and a 6-minute fetch):
+
+| Item | Price | Per month |
+|---|---|---|
+| RDS PostgreSQL db.t4g.micro, Single-AZ, always on | $0.018 per hour | $13.14 |
+| RDS gp3 storage, 20 GB | $0.127 per GB-month | $2.54 |
+| S3: raw files kept 7 days (about 9 GB), about 2,200 PUTs | $0.025 per GB-month; $0.0055 per 1,000 PUTs | about $0.25 |
+| Lambda arm64: about 150,000 GB-seconds and 3,000 requests | free up to 400,000 GB-seconds and 1 million requests | $0 |
+| CloudWatch Logs: about 0.25 GB; 4 alarms | free up to 5 GB and 10 alarms ($0.55 per GB, $0.10 per alarm after) | $0 |
+| ECR: one image of about 300 MB | free up to 500 MB in the first year, then $0.10 per GB-month | $0 |
+| S3 gateway endpoint; no NAT, no public IPv4 | gateway endpoints are free; a public IPv4 would be $0.005 per hour | $0 |
+| Dashboard hosting (Step 8): S3 + CloudFront, FastAPI on Lambda | to check in Step 8 | about $0–1 |
+| **Total** | | **about $16** |
+
+T4g instances run in Unlimited mode: if the database's average CPU stays above its baseline, CPU credits cost $0.075 per vCPU-hour. The load uses the CPU for seconds per hour, so this should stay at $0; the CPUCreditBalance metric shows it.
+
+**Free plan (checked 2026-11-30 in the AWS Free Tier FAQ and billing docs).**
+- A new account gets $100 in credits, plus up to $100 more for activities in the console's "Explore AWS" widget (filter "Earn AWS credits"). The activities must be done within 6 months, and their credits expire 12 months after the account was created. Nothing is charged unless the account upgrades to the Paid plan.
+- The plan ends after 6 months or when the credits run out, whichever comes first. This account was created on 2026-11-30, so it ends by 2027-05-30 at the latest.
+- At about $16 a month, $100 lasts about 6 months, which leaves almost no margin. **Earn the extra $100 early.** The Billing "Credits" page shows what's left.
+- When the plan ends without an upgrade, AWS suspends the account: resources stop and the data can't be reached. AWS keeps the data for 90 days, then permanently deletes the account and everything in it. Upgrading within the 90 days restores access.
+- So before 2027-05-30, decide: upgrade to the Paid plan (about $16 a month from then on), or export what I want to keep and let it end. Set a calendar reminder for 2027-05-01.
+- RDS and S3 are listed as available on both plans. The docs give no full list of services excluded from the Free plan, only that it excludes services "that could possibly deplete your credits" (such as Savings Plans and Reserved Instances). Lambda, ECR, EventBridge Scheduler, SNS, CloudWatch and SSM are confirmed when each is created.
+- Switching off: pause the schedule (the cost stays about the same, since RDS is still running), stop RDS (AWS starts it again after 7 days), or snapshot and delete it (only snapshot storage is billed).
+- Redshift is Stretch only, on its own $300 trial, which isn't part of the Free plan.
 
 ---
 
 ## 11. v0.1 checklist
 
-- [ ] Three sources load hourly on AWS without supervision
+- [x] Three sources load hourly on AWS without supervision
 - [x] Re-running a load is idempotent (test + demo)
 - [x] Closing, reopening and suspicious-empty rules are tested
-- [x] New matching postings reach my phone, once each (from local runs; on AWS in Step 6)
-- [ ] Every run is logged, with DQ and reconciliation results
-- [ ] Failures raise alarms, and the runbook covers them
-- [ ] README, sources doc and data dictionary are written
-- [ ] CI is green; no secrets or personal config in the repo
+- [x] New matching postings reach my phone, once each (locally, and from AWS since 2026-12-04)
+- [ ] Every run is logged, with reconciliation and freshness results
+- [x] Failures raise alarms, and the runbook covers them
+- [x] README, sources doc and data dictionary are written
+- [x] CI is green; no secrets or personal config in the repo
 
 ---
 
@@ -478,5 +479,5 @@ techjobradar/
 2. An alert arriving for a real new posting.
 3. One posting's lifecycle: opened → missing once → closed, and reopened when it comes back.
 4. A suspicious-empty run: alarm fired, nothing closed, and the runbook entry for it.
-5. The Tableau market dashboard reading live from Redshift, and one wireframe next to its finished page.
+5. The live dashboard: today's open postings and the Market counts, and one wireframe next to its finished page (after Step 8).
 6. One real bug from `DEVLOG.md`.

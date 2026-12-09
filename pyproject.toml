@@ -5,9 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "techjobradar"
 version = "0.0.1"
-description = "Hourly pipeline that tracks job postings from public ATS job-board APIs."
+description = "Hourly pipeline on AWS that tracks job postings from public ATS job-board APIs."
 requires-python = ">=3.13"
 dependencies = [
+    "boto3>=1.35",  # AWS SDK: S3 and SSM from the Lambdas (Step 6)
     "httpx>=0.29",
     "psycopg[binary]>=3.2",
     "pydantic>=2.14",

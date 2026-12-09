@@ -1,0 +1,109 @@
+# TechJobRadar
+
+An hourly data pipeline on AWS that tracks tech job postings from the public job-board APIs
+companies use (Greenhouse, Lever and Ashby), keeps each posting's current state in
+PostgreSQL, and sends new postings that match my rules to my phone.
+
+I built it for my own job search: company career pages are where postings appear first, and
+there are hundreds of them. It is also a project to learn data engineering on AWS, end to end.
+
+## What's real
+
+As of 2026-12-04:
+
+- **411 job boards** tracked, found by a discovery job over 2,053 seed companies
+  (`docs/sources.md`); about **40,000 open postings**.
+- **Runs hourly on AWS** with no laptop involved: fetch, load into RDS, alert.
+- **Alerts on Telegram**, each posting at most once, for postings that match my rules.
+- **Alarm emails** for crashes, failed boards, suspicious empties, and silence (no successful
+  load in 3 hours). A forced failure was tested.
+- 400+ tests, run in CI; every load is idempotent and tested as such.
+
+Not yet: Workday (Step 7), the dashboard (Step 8), SmartRecruiters and Workable (Step 9).
+The plan and every decision are in [PLAN.md](PLAN.md).
+
+## Architecture
+
+```
+            EventBridge Scheduler
+     :00 ─────────┘           └───────── :15
+      │                                   │
+      v                                   v
+  Lambda fetch ──> public ATS APIs    Lambda notify ──> Telegram
+  (no VPC)                            (no VPC; token from SSM)
+      │                                   ^
+      │ raw/<run_id>.tar, then            │ outbox/<message>.json
+      │ runs/<run_id>.json                │
+      v                                   │
+   ┌──────────────────── S3 bucket ───────┴───────────────┐
+   │ config/  raw/ (7 days)  runs/  outbox/  outbox-sent/ │
+   └──────┬───────────────────────────────────────────────┘
+          │ S3 event on runs/            ^ S3 gateway endpoint (free)
+          v                              │
+  ┌─────────────── default VPC, no NAT ──┴───────────┐
+  │  Lambda load ──────────────> RDS PostgreSQL 16   │
+  │  Lambda migrate (by hand)    (no public access)  │
+  └──────────────────────────────────────────────────┘
+
+  CloudWatch Logs ─> metric filters ─> 4 alarms ─> SNS ─> email
+```
+
+How it fits together:
+- **One container image, four Lambdas** (arm64; `techjobradar/aws/handlers.py`). Each
+  handler moves files between S3 and `/tmp` and calls the same code `make` runs locally.
+- **No NAT gateway.** RDS needs a VPC, and Telegram needs the internet. Only load and migrate
+  run in the VPC; they reach S3 through a free gateway endpoint. fetch and notify run outside
+  it.
+- **Transactional outbox.** load records each alert in `ops.alerts_sent` and writes its
+  message to S3 `outbox/` in one transaction; notify, outside the VPC, delivers it. An alert
+  can be sent twice in a rare failure, but never lost (`docs/alerts.md`).
+- **Conservative closing.** A posting closes only after two successful runs without it; a
+  board that suddenly returns nothing is a *suspicious empty* and closes nothing.
+- **Least privilege.** One IAM role per function, scoped to S3 prefixes (`aws/iam/`). Secrets
+  live in SSM Parameter Store, never in the repo.
+
+## Run it locally
+
+Needs conda, Docker and make.
+
+```
+conda create -n techjobradar python=3.13 && conda activate techjobradar
+make setup          # dependencies, .env from .env.example, PostgreSQL in Docker
+make db-migrate
+cp config/watchlist.example.yaml config/watchlist.yaml   # then add boards
+make run            # fetch -> load -> alert
+make test
+```
+
+`make alert-preview` shows what would be sent without Telegram. Alert setup is in
+`docs/alerts.md`; every command is listed in [CLAUDE.md](CLAUDE.md#commands).
+
+## Run it on AWS
+
+`docs/aws-setup.md` rebuilds the whole AWS side from an empty account, with the reason for
+every setting. `docs/runbook.md` covers every alarm and the everyday tasks.
+
+- **Deploy:** `make deploy` (image tagged with the git commit).
+- **Switch off:** disable the two EventBridge schedules. Nothing is deleted; RDS keeps
+  billing until it is stopped or deleted.
+- **Cost:** about $16 a month, almost all RDS, paid from AWS Free plan credits
+  (PLAN.md §10). A $20 budget sends email alerts.
+
+## Docs
+
+| File | What |
+|---|---|
+| [PLAN.md](PLAN.md) | Scope, architecture, decisions, phases |
+| [docs/aws-setup.md](docs/aws-setup.md) | Every AWS resource, its settings and why |
+| [docs/runbook.md](docs/runbook.md) | What each alarm means and how to fix it |
+| [docs/data-dictionary.md](docs/data-dictionary.md) | Every table and column |
+| [docs/sources.md](docs/sources.md) | Each ATS API: endpoint, fields, quirks |
+| [docs/alerts.md](docs/alerts.md) | Telegram setup, rules, the outbox |
+| [DEVLOG.md](DEVLOG.md) | Real bugs: symptom, cause, fix, and whether AI-written code was involved |
+
+## Being a polite client
+
+Only public, documented job-board APIs; at most one request per board per hour; a
+User-Agent with a contact address; timeouts, and backoff with jitter on 429 and 5xx. Job
+descriptions are stored for analysis only and never republished: alerts show the title,
+company and location, and link to the original posting.

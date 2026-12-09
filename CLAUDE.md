@@ -2,7 +2,7 @@
 
 ## Project
 
-TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby first; SmartRecruiters and Workable next). It records each posting's lifecycle in PostgreSQL, alerts me to new matching roles, and analyses the market daily. **PLAN.md is the source of truth for scope and phases.**
+TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby; Workday, SmartRecruiters and Workable next). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
 
 ## About me and how to work with me
 
@@ -24,15 +24,15 @@ TechJobRadar is an hourly pipeline that tracks job postings from public ATS job-
 ## Stack
 
 - **Local environment:** conda env `techjobradar` (Python 3.13). Don't create virtualenvs.
-- **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3
-- **App:** FastAPI + SQLAlchemy (Step 9)
+- **Pipeline:** Python 3.13, httpx, pydantic, PyYAML, psycopg 3, boto3 (on AWS)
+- **App:** FastAPI with psycopg, no ORM (Step 8)
 - **Tests and lint:** pytest, respx, ruff
 - **Database:** PostgreSQL 16 (Docker locally, RDS on AWS)
-- **Transformations:** dbt-core with the Postgres and Redshift adapters (Steps 7–8)
-- **AWS:** S3, Lambda (container images), EventBridge Scheduler, RDS, CloudWatch, SNS, SSM Parameter Store, Step Functions (Step 8)
-- **Frontend:** React + Vite (Step 9)
-- **Warehouse and BI:** Redshift Serverless, Amazon Redshift ODBC driver, pyodbc, Tableau Desktop free edition (Step 8)
-- **Design:** Figma wireframes (Step 9)
+- **Transformations:** plain SQL views in `sql/` (Step 8)
+- **AWS:** S3, Lambda (container images), EventBridge Scheduler, RDS, CloudWatch, SNS, SSM Parameter Store, Budgets (Step 6)
+- **Frontend:** React + Vite (Step 8)
+- **Design:** Figma wireframes (Step 8)
+- **Stretch only:** Redshift Serverless, Tableau over ODBC, dbt (PLAN.md Phase 5)
 
 ## Commands
 
@@ -45,9 +45,16 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make discover` — find job boards from every seed source (`config/seeds.yaml`, `config/seed_links.txt`, the SimplifyJobs lists and yc-oss in `config/discovery.yaml`), probe only seeds not probed in the last 30 days (`data/discovery/probed.jsonl`), write the boards that pass the auto-approval rules to `config/watchlist.auto.yaml`, and write the candidates to `data/discovery/` for review
 - `make fetch` — fetch every board in `config/watchlist.yaml` and `config/watchlist.auto.yaml` once and save the raw responses to `data/raw/` (JSON logs go to `data/logs/`)
 - `make load` — load every raw file in `data/raw/` not loaded yet into PostgreSQL (`core.companies`, `core.jobs`), oldest run first; exits with 1 on a suspicious empty board or a file that couldn't be loaded
-- `make alert` — send each open posting that matches `config/alerts.yaml` and wasn't sent before to Telegram, recording it in `ops.alerts_sent`; exits with 1 if a message couldn't be sent (its postings are tried again next run). Setup: `docs/alerts.md`
+- `make alert` — queue each open posting that matches `config/alerts.yaml` and wasn't alerted before (recorded in `ops.alerts_sent`, message in `data/outbox/`), then send everything in the outbox to Telegram; exits with 1 if a message couldn't be queued or sent (it is tried again next run). Setup: `docs/alerts.md`
 - `make alert-preview` — print what `make alert` would send; sends and records nothing, and needs no Telegram settings
 - `make telegram-chat-id` — check the bot token, print the bot's link, and show the chat id of everyone who messaged it lately, for `TJR_TELEGRAM_CHAT_ID` in `.env`
+- `make image` — build the arm64 Lambda image locally (`aws/Dockerfile`); free
+- `make lambda-try` — build the image, run it with the Lambda Runtime Interface Emulator and invoke its migrate handler on a throwaway local database
+- `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the four Lambdas at it. Changes AWS
+- `make create-functions` — create the fetch, load and notify Lambdas once (migrate is created by hand), with log retention; skips functions that exist. Changes AWS
+- `make create-alarms` — create the log metric filters and the four CloudWatch alarms that email the SNS topic `tjr-alarms`; safe to run again. Changes AWS
+- `make database-url` — set `DATABASE_URL` on the load and migrate Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
+- `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 
@@ -78,7 +85,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 
 ## Conventions
 
-- **SQL:** migrations live in `sql/`; transformations are dbt models in `dbt/`, with tests and column descriptions. Python runs parameterised queries only.
+- **SQL:** migrations live in `sql/`, including the `mart` views, with every column described. Python runs parameterised queries only.
 - **Connectors:** each source has its own connector implementing the base interface. Connectors fetch and land raw data; they contain no business logic.
 - **Logs:** JSON, carrying run_id, source and company.
 - **Code:** type hints everywhere; docstrings on public functions.

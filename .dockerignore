@@ -1,0 +1,7 @@
+# Allowlist: only what the Lambda image needs is sent to `docker build`.
+# Everything else stays out, above all .env (secrets), config/ (where I'm applying) and data/.
+*
+!pyproject.toml
+!techjobradar/
+!sql/
+**/__pycache__

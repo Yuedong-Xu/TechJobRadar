@@ -20,7 +20,8 @@ from pathlib import Path
 import httpx
 import psycopg
 
-from techjobradar.alerts.notify import pending_jobs, send_and_record
+from techjobradar.alerts.notify import deliver, pending_jobs, queue_and_record
+from techjobradar.alerts.outbox import LocalOutbox, Outbox, Queued
 from techjobradar.alerts.rules import Matcher
 from techjobradar.alerts.telegram import (
     SECONDS_BETWEEN_MESSAGES,
@@ -139,11 +140,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "load":
             return run_load(args.raw_dir, args.log_dir)
         if args.command == "alert":
-            return run_alert(args.alerts, args.log_dir, preview=args.preview)
+            return run_alert(args.alerts, args.log_dir, outbox=LocalOutbox(), preview=args.preview)
         if args.command == "telegram-chat-id":
             return run_telegram_chat_id()
         if args.command == "run":
-            return run_cycle(args.watchlist, args.raw_dir, args.log_dir, args.alerts)
+            return run_cycle(
+                args.watchlist, args.raw_dir, args.log_dir, args.alerts, outbox=LocalOutbox()
+            )
         return run_discover(args.seeds, args.out_dir)
     except (ConfigError, RuntimeError) as error:
         # A missing file or setting: show the message, not a traceback.
@@ -270,11 +273,13 @@ def run_fetch(
     *,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    run_id: str | None = None,
 ) -> int:
     """Fetch every watched board once, save the raw responses, and return 1 if any needs a look.
 
     The boards are those in the watchlist plus those in watchlist.auto.yaml next to it, if
     there is one. A board needs a look when its fetch failed or the board no longer exists.
+    run_id defaults to a new one; the "fetch" Lambda passes its own, to name the run's files.
     """
     boards, problems = load_watchlist(watchlist_path)
     auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
@@ -288,7 +293,7 @@ def run_fetch(
     for problem in problems:
         print(f"skipped a watchlist entry ({problem.where}): {problem.reason}", file=sys.stderr)
     throttle = throttle or Throttle()
-    run_id = new_run_id()
+    run_id = run_id or new_run_id()
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"fetch-{run_id}.jsonl"
 
@@ -398,14 +403,15 @@ def run_cycle(
     log_dir: Path,
     alerts_path: Path,
     *,
+    outbox: Outbox,
     throttle: Throttle | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """One full local cycle: fetch every watched board, load everything landed, send alerts.
 
-    Alerts are skipped, with a note, if there is no alerts file. alerts_path has no default,
-    so a test can't send real alerts by forgetting it. Returns the worst exit code, so any
-    step needing a look gives 1.
+    Alerts are skipped, with a note, if there is no alerts file. alerts_path and outbox have
+    no default, so a test can't send real alerts by forgetting them. Returns the worst exit
+    code, so any step needing a look gives 1.
     """
     fetch_code = run_fetch(watchlist_path, raw_dir, log_dir, throttle=throttle, sleep=sleep)
     print("\nLoading into PostgreSQL ...", flush=True)
@@ -417,7 +423,7 @@ def run_cycle(
         )
         return max(fetch_code, load_code)
     print("\nSending alerts ...", flush=True)
-    alert_code = run_alert(alerts_path, log_dir, sleep=sleep)
+    alert_code = run_alert(alerts_path, log_dir, outbox=outbox, sleep=sleep)
     return max(fetch_code, load_code, alert_code)
 
 
@@ -425,83 +431,124 @@ def run_alert(
     alerts_path: Path,
     log_dir: Path,
     *,
+    outbox: Outbox,
     preview: bool = False,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Send each open posting that matches the alert rules and wasn't sent before, once.
+    """Queue each open posting that matches the alert rules and wasn't sent before, then deliver.
 
-    The postings go out newest posted first, in Telegram messages of up to 4096 characters.
-    Each message is recorded in ops.alerts_sent in the same transaction that sends it
-    (alerts/notify.py). With preview, the messages are printed instead: nothing is sent or
-    recorded, and no Telegram settings are needed. Returns 1 if a message couldn't be sent;
-    its postings stay unsent, and the next run tries them again.
+    Two halves (alerts/notify.py):
+    1. Queue: the new postings go into Telegram messages of up to 4096 characters, newest
+       posted first. One transaction records them in ops.alerts_sent and puts the messages
+       in the outbox.
+    2. Deliver: every message pending in the outbox is sent, oldest first, including ones
+       left by an earlier run, even when this run found nothing new.
+
+    outbox has no default, so a test can't queue into data/outbox/ by forgetting it.
+    With preview, the new messages are printed instead: nothing is queued, sent or recorded,
+    and no Telegram settings are needed. Returns 1 if a message couldn't be queued or sent;
+    it stays pending, and the next run tries again.
     """
     matcher = Matcher.from_rules(load_alert_rules(alerts_path))  # a mistake stops the run here
     chat = None if preview else TelegramChat.from_env()  # and so does a missing setting
     with connect(autocommit=True) as conn:
-        pending = pending_jobs(conn)
-        messages = build_messages([job for job in pending if matcher.matches(job)])
-        unplaced = sum(1 for job in pending if job.in_canada is None)
-        if unplaced:
-            print(
-                f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
-                " columns existed, until a load sees them again."
-            )
-        if not messages:
-            print("Alerts: no new matching postings.")
-            return 0
-        postings = sum(len(message.job_ids) for message in messages)
         if chat is None:
+            messages = _new_messages(conn, matcher)
+            if not messages:
+                print("Alerts: no new matching postings.")
+                return 0
+            postings = sum(len(message.job_ids) for message in messages)
             print("\n\n".join(message.text for message in messages))
             print(
                 f"\nPreview: {postings} postings in {len(messages)} messages."
                 " Nothing was sent or recorded."
             )
             return 0
-        return _send_messages(conn, chat, messages, log_dir, sleep)
+
+        run_id = new_run_id()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / f"alert-{run_id}.jsonl"
+        with log_path.open("w", encoding="utf-8") as log_file, json_logging(run_id, log_file):
+            code = queue_new_alerts(conn, matcher, outbox, run_id=run_id)
+            if code == 0:
+                code = deliver_alerts(outbox, chat, sleep)
+        print(f"JSON log: {os.path.relpath(log_path)}")
+        return code
 
 
-def _send_messages(
-    conn: psycopg.Connection,
-    chat: TelegramChat,
-    messages: list[Message],
-    log_dir: Path,
-    sleep: Callable[[float], None],
+def _new_messages(conn: psycopg.Connection, matcher: Matcher) -> list[Message]:
+    """Return the messages announcing every new matching posting, newest posted first."""
+    pending = pending_jobs(conn)
+    unplaced = sum(1 for job in pending if job.in_canada is None)
+    if unplaced:
+        print(
+            f"Note: alerts skip {unplaced} open posting(s) loaded before the location"
+            " columns existed, until a load sees them again."
+        )
+    return build_messages([job for job in pending if matcher.matches(job)])
+
+
+def queue_new_alerts(
+    conn: psycopg.Connection, matcher: Matcher, outbox: Outbox, *, run_id: str
 ) -> int:
-    """Send the messages in order, each in its own transaction; stop at the first failure.
+    """Queue the new matching postings: record them and put their messages in the outbox.
 
-    Messages already sent stay recorded. The one that failed, and those after it, stay unsent.
+    The first half of an alert (alerts/notify.py). Needs the database, not Telegram, so the
+    "load" Lambda runs it inside the VPC. Returns 1 if they couldn't be queued; nothing is
+    recorded then, and the next run tries again.
     """
-    run_id = new_run_id()
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_path = log_dir / f"alert-{run_id}.jsonl"
-    with (
-        make_telegram_client() as client,
-        log_path.open("w", encoding="utf-8") as log_file,
-        json_logging(run_id, log_file),
-    ):
-        for number, message in enumerate(messages, start=1):
-            if number > 1:
-                sleep(SECONDS_BETWEEN_MESSAGES)  # Telegram's limit for one chat
-            try:
-                send_and_record(
-                    conn,
-                    message,
-                    lambda text: send_message(client, chat, text),
-                    sent_at=datetime.now(UTC),
-                )
-            except (TelegramError, psycopg.Error) as error:
-                logger.error("alert not sent", extra={"part": number, "error": str(error)})
-                print(
-                    f"Needs a look: message {number}/{len(messages)} wasn't sent ({error})."
-                    " Its postings, and any after it, stay unsent; the next run tries again."
-                )
-                return 1
-            logger.info("alert sent", extra={"part": number, "postings": len(message.job_ids)})
-            print(f"  sent message {number}/{len(messages)}: {len(message.job_ids)} postings")
+    messages = _new_messages(conn, matcher)
+    if not messages:
+        print("Alerts: no new matching postings.")
+        return 0
     postings = sum(len(message.job_ids) for message in messages)
-    print(f"Alerts: sent {postings} new postings in {len(messages)} messages.")
-    print(f"JSON log: {os.path.relpath(log_path)}")
+    try:
+        queue_and_record(conn, outbox, messages, run_id=run_id, queued_at=datetime.now(UTC))
+    except (psycopg.Error, OSError) as error:
+        logger.error("alerts not queued", extra={"error": str(error)})
+        print(
+            f"Needs a look: the new postings weren't queued ({error})."
+            " Nothing was recorded; the next run tries again."
+        )
+        return 1
+    logger.info("alerts queued", extra={"messages": len(messages), "postings": postings})
+    print(f"Alerts: queued {postings} new postings in {len(messages)} messages.")
+    return 0
+
+
+def deliver_alerts(outbox: Outbox, chat: TelegramChat, sleep: Callable[[float], None]) -> int:
+    """Send every message pending in the outbox, oldest first; stop at the first failure.
+
+    The second half of an alert (alerts/notify.py). Needs Telegram, not the database, so the
+    "notify" Lambda runs it outside the VPC. Messages sent are marked sent. Returns 1 if one
+    wasn't; it stays pending with those after it.
+    """
+    total = len(outbox.pending())
+    if not total:
+        return 0
+    number = 0
+
+    def send(item: Queued) -> None:
+        nonlocal number
+        number += 1
+        if number > 1:
+            sleep(SECONDS_BETWEEN_MESSAGES)  # Telegram's limit for one chat
+        send_message(client, chat, item.message.text)
+        postings = len(item.message.job_ids)
+        logger.info("alert sent", extra={"part": number, "item": item.name, "postings": postings})
+        print(f"  sent message {number}/{total}: {postings} postings")
+
+    with make_telegram_client() as client:
+        try:
+            deliver(outbox, send)
+        except (TelegramError, OSError) as error:
+            logger.error("alert not sent", extra={"part": number, "error": str(error)})
+            print(
+                f"Needs a look: message {number}/{total} wasn't sent ({error})."
+                " It stays in the outbox with any after it; the next run sends them."
+            )
+            return 1
+    print(f"Alerts: sent {total} messages.")
     return 0
 
 

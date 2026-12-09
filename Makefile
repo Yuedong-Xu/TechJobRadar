@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint
+.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -63,3 +63,36 @@ test:
 lint:
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
+
+# AWS (Step 6, docs/aws-setup.md).
+
+# Build the Lambda image for arm64, locally. Free: nothing leaves the laptop.
+image:
+	docker build --platform linux/arm64 --provenance=false -f aws/Dockerfile -t techjobradar-lambda:local .
+
+# Run the image as Lambda would, and invoke its migrate handler on a throwaway local database.
+lambda-try: image
+	aws/try-local.sh
+
+# Push the image to ECR and point the four Lambdas at it. Changes AWS.
+deploy:
+	aws/deploy.sh
+
+# Create the fetch, load and notify Lambdas once, like migrate, with settings from .env. Changes AWS.
+create-functions:
+	aws/create-functions.sh
+
+# Create the log metric filters and the CloudWatch alarms that email tjr-alarms. Changes AWS.
+create-alarms:
+	aws/create-alarms.sh
+
+# Set DATABASE_URL on load and migrate from the RDS endpoint and the password in SSM. Changes AWS.
+database-url:
+	aws/set-database-url.sh
+
+# Upload the watchlists and alert rules to s3://$TJR_BUCKET/config/. Changes AWS.
+upload-config:
+	@[ -n "$(TJR_BUCKET)" ] || { echo "Set TJR_BUCKET in .env first."; exit 1; }
+	aws s3 cp config/watchlist.yaml s3://$(TJR_BUCKET)/config/watchlist.yaml
+	aws s3 cp config/watchlist.auto.yaml s3://$(TJR_BUCKET)/config/watchlist.auto.yaml
+	aws s3 cp config/alerts.yaml s3://$(TJR_BUCKET)/config/alerts.yaml
