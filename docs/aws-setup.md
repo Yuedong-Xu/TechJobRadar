@@ -379,3 +379,23 @@ first move from INSUFFICIENT_DATA to OK, so one OK email can arrive before any f
 load (42 new postings, 39,959 open, 1 queued for an alert, 17 s); Scheduler started notify at
 22:15, which sent it to Telegram (2.5 s). `tjr-no-load-3h` returned to OK at 22:07, and
 `tjr-lambda-errors` 15 minutes after the forced failure.
+
+## 8. Three days unattended (2026-12-04 to 2026-12-08)
+
+From 2026-12-04 22:00 UTC to 2026-12-09 01:00 UTC, 99 hours:
+
+| Check | Result |
+|---|---|
+| Hourly runs | fetch, load and notify each ran every hour: none missing, none doubled, no crash |
+| Exit codes | notify always 0. load 1 for 21 hours (Nasdaq's suspicious empty). fetch 1 from 2026-12-06 06:00 UTC (Hankook Tire America's board answers 404) |
+| Database | every run loaded all 411 boards; about 40,000 open postings, with new and closed ones each hour |
+| Alarms | `tjr-lambda-errors` and `tjr-no-load-3h` silent after the fix; `tjr-run-needs-a-look` in ALARM since 2026-12-06 for Hankook |
+| Cost, excluding credits | about $0.52 a day, almost all RDS: about $16 a month, as PLAN.md §10 estimated |
+
+- **Nasdaq** (Greenhouse): 18 postings to 0 on 2026-12-05 05:05 UTC. Held as a suspicious empty
+  for 24 hours, then believed; its postings closed in the following runs. Its alarm emails led
+  to the 2026-12-05 alarm fix (DEVLOG).
+- **Hankook Tire America** (Greenhouse, `hankooktireamericacorp`): HTTP 404 every hour since
+  2026-12-06 06:00 UTC. A board that isn't found closes nothing (CLAUDE.md rule 3), so its
+  postings stay open in the database until it is dealt with. While it lasts,
+  `tjr-run-needs-a-look` stays in ALARM and can't email about a new problem of the same kind.

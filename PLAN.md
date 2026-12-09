@@ -1,6 +1,6 @@
 # TechJobRadar — Project Plan
 
-**Status:** draft v5, November 2026 (Steps 6–9 reworked on 2026-11-30: hourly on AWS first, then Workday, then the dashboard; Redshift, Tableau and dbt move to Stretch). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Steps 6–9 reworked on 2026-11-30 (see Direction below). Interviews are expected in December 2026, so v0.1 (Step 6) comes first. Step 6 built on 2026-12-04: fetch, load and notify run hourly on AWS (S3, RDS, four Lambdas from one image, EventBridge Scheduler, an S3 event), alerts reach my phone from AWS, and four CloudWatch alarms email me; a forced failure fired one. notify runs on a schedule at :15 instead of on each outbox item, because a new account allows only 10 concurrent Lambda executions. Next: three days unattended, then tick Step 6 and start Step 7. Update this file whenever a decision changes.
+**Status:** draft v5, November 2026 (Steps 6–9 reworked on 2026-11-30: hourly on AWS first, then Workday, then the dashboard; Redshift, Tableau and dbt move to Stretch). Step 1 done on 2026-11-24. Step 2 done on 2026-11-29: discovery v1 over all 107 seeds found 38 companies with a board, and the 33 boards approved on review are fetched. Step 3 done on 2026-11-29: discovery merges four seed sources (2,053 seeds after merging), found 1,889 boards, and 411 are now tracked (376 approved by rule, 35 by me). Step 4 done on 2026-11-30: the database keeps each posting's current state; the first full run loaded 39,965 open postings from 411 boards, and every board matched its API count. Step 5 done on 2026-11-30: new postings that match `config/alerts.yaml` go to Telegram, each once. The first real alert sent 32 co-op and intern postings in Ontario or remote for Canada, in 2 messages. Steps 6–9 reworked on 2026-11-30 (see Direction below). Interviews are expected in December 2026, so v0.1 (Step 6) comes first. Step 6 built on 2026-12-04: fetch, load and notify run hourly on AWS (S3, RDS, four Lambdas from one image, EventBridge Scheduler, an S3 event), alerts reach my phone from AWS, and four CloudWatch alarms email me; a forced failure fired one. notify runs on a schedule at :15 instead of on each outbox item, because a new account allows only 10 concurrent Lambda executions. Step 6 done on 2026-12-08: 99 hours unattended from 2026-12-04 22:00 UTC, every hourly fetch, load and notify ran, none missing or doubled, no crash; real alerts reached my phone; about $0.52 a day, in line with §10. Two real board changes on the way: Nasdaq's Greenhouse board emptied (a suspicious empty, believed after 24 hours) and exposed noisy alarms, fixed to one email per incident; Hankook Tire America's board returns 404 since 2026-12-06. Next: Step 7. Update this file whenever a decision changes.
 
 ## What TechJobRadar is
 
@@ -21,7 +21,7 @@ TechJobRadar is a personal job-market data platform. Every hour, on AWS, it pull
 | 3 ✅ | Grow the pool: one bulk discovery run over my ~100-name Canada list, the SimplifyJobs GitHub lists, the yc-oss directory and links found by search, with auto-approval rules | A few hundred candidates found; the approved ones are tracked | Phase 1 |
 | 4 ✅ | Remember: load into PostgreSQL, compare with the last run, keep each posting's current state and mark it open or closed (no history) | Two runs in a row change nothing; a posting closes only after two misses | Phase 1 |
 | 5 ✅ | Alert: send new matching postings to my phone | I receive the first real alert | Phase 1 |
-| 6 | Run hourly on AWS: S3, RDS, three Lambdas, EventBridge Scheduler, CloudWatch alarms, README and runbook. This is v0.1, the version I apply with | It runs for three days with my laptop off, and a real alert reaches my phone | Phase 2 |
+| 6 ✅ | Run hourly on AWS: S3, RDS, three Lambdas, EventBridge Scheduler, CloudWatch alarms, README and runbook. This is v0.1, the version I apply with | It runs for three days with my laptop off, and a real alert reaches my phone | Phase 2 |
 | 7 | Workday: fetch the banks and other large employers that use it | Their postings reach the database and the alerts; a change in Workday's format fails loudly | Phase 3 |
 | 8 | Dashboard: React + FastAPI reading RDS, deployed on AWS, with three pages (Jobs, Market, Health) and simple counts | The live site shows current postings, and its counts match a hand-written query | Phase 3 |
 | 9 | More sources: SmartRecruiters and Workable | Each new source is added without changing core code | Phase 4 |
@@ -462,14 +462,14 @@ T4g instances run in Unlimited mode: if the database's average CPU stays above i
 
 ## 11. v0.1 checklist
 
-- [ ] Three sources load hourly on AWS without supervision
+- [x] Three sources load hourly on AWS without supervision
 - [x] Re-running a load is idempotent (test + demo)
 - [x] Closing, reopening and suspicious-empty rules are tested
 - [x] New matching postings reach my phone, once each (locally, and from AWS since 2026-12-04)
 - [ ] Every run is logged, with reconciliation and freshness results
 - [x] Failures raise alarms, and the runbook covers them
 - [x] README, sources doc and data dictionary are written
-- [ ] CI is green; no secrets or personal config in the repo
+- [x] CI is green; no secrets or personal config in the repo
 
 ---
 
