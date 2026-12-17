@@ -4,7 +4,7 @@ Each test writes rows straight into core.companies and core.jobs (the loader has
 in test_load.py), so every edge case can be set up exactly, then reads the views.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -179,6 +179,63 @@ def test_the_level_is_read_from_whole_words_in_the_title(
     add_job(db, add_board(db), 1, title=title)
 
     assert open_jobs(db, "is_intern_coop", "is_new_grad") == [(intern_coop, new_grad)]
+
+
+# mart.open_jobs: new this week, and for me.
+
+
+def days_ago(days: float) -> datetime:
+    """A time `days` days before now: "new" is relative to the clock, unlike the loader's times."""
+    return datetime.now(UTC) - timedelta(days=days)
+
+
+def test_a_boards_first_load_is_not_new(db: psycopg.Connection) -> None:
+    added_yesterday = add_board(db)
+    first_load = days_ago(1)  # one fetch time for the whole load, as the loader stores it
+    add_job(db, added_yesterday, 1, first_seen_at=first_load)
+    add_job(db, added_yesterday, 2, first_seen_at=first_load)
+
+    assert open_jobs(db, "is_new") == [(False,), (False,)]  # its backlog, not new postings
+
+
+def test_a_posting_that_appears_after_the_first_load_is_new_for_seven_days(
+    db: psycopg.Connection,
+) -> None:
+    acme = add_board(db)
+    add_job(db, acme, 1, first_seen_at=days_ago(30))  # the board's first load
+    add_job(db, acme, 2, first_seen_at=days_ago(8))  # appeared later, but over a week ago
+    add_job(db, acme, 3, first_seen_at=days_ago(2))
+
+    assert open_jobs(db, "is_new") == [(False,), (False,), (True,)]
+
+
+def test_the_first_load_counts_even_if_its_postings_closed(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_job(db, acme, 1, first_seen_at=days_ago(30), status="closed")
+    add_job(db, acme, 2, first_seen_at=days_ago(2))
+
+    assert open_jobs(db, "job_id", "is_new") == [(2, True)]
+
+
+def test_each_board_has_its_own_first_load(db: psycopg.Connection) -> None:
+    old_board, new_board = add_board(db, "Old"), add_board(db, "New")
+    add_job(db, old_board, 1, first_seen_at=days_ago(30))
+    add_job(db, old_board, 2, first_seen_at=days_ago(2))
+    add_job(db, new_board, 3, first_seen_at=days_ago(2))  # same day, but new_board's backlog
+
+    assert open_jobs(db, "company", "is_new") == [("Old", False), ("Old", True), ("New", False)]
+
+
+def test_a_posting_alerted_on_telegram_is_for_me(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    alerted = add_job(db, acme, 1)
+    add_job(db, acme, 2)
+    db.execute(
+        "INSERT INTO ops.alerts_sent (job_id, channel, sent_at) VALUES (%s, 'telegram', %s)",
+        (alerted, T0),
+    )
+
+    assert open_jobs(db, "job_id", "for_me") == [(alerted, True), (alerted + 1, False)]
 
 
 # Conventions.

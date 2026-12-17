@@ -52,8 +52,29 @@ SELECT
     j.title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
         AS is_intern_coop,
     j.title ~* '(?<!\w)(?:new grad|new grads|college grad|college grads|university grad|graduate|graduates|entry level|entry-level|early career|early talent|junior|jr)(?!\w)'
-        AS is_new_grad
-FROM core.jobs AS j
+        AS is_new_grad,
+    -- New this week: first seen in the last 7 days, and not part of its board's first load.
+    -- A board's first load brings every posting it has, old or new, so on the day a board is
+    -- added (or the database starts, as RDS did on 2026-12-04) all its postings would look new
+    -- for a week. board_first_seen, the earliest first_seen_at of the board, marks that load.
+    j.first_seen_at > j.board_first_seen
+        AND j.first_seen_at >= now() - interval '7 days' AS is_new,
+    -- Matches my alert rules: an alert was queued for it (ops.alerts_sent). The rules live only
+    -- in config/alerts.yaml and are applied once, by the alerts; reading their record here
+    -- means the dashboard always agrees with what reached my phone. EXISTS is a semi-join:
+    -- keep the posting if at least one matching row exists (alerts/notify.py uses the
+    -- opposite, NOT EXISTS, an anti-join, to find postings not alerted yet).
+    EXISTS (
+        SELECT 1 FROM ops.alerts_sent AS a
+        WHERE a.job_id = j.job_id AND a.channel = 'telegram'
+    ) AS for_me
+FROM (
+    -- The window function runs over every posting of the board, closed ones included, before
+    -- the WHERE below keeps only open ones: a board's first load can have closed since.
+    -- Unlike GROUP BY, a window function keeps every row and adds the group's value to each.
+    SELECT jobs.*, min(jobs.first_seen_at) OVER (PARTITION BY jobs.company_id) AS board_first_seen
+    FROM core.jobs AS jobs
+) AS j
 JOIN core.companies AS c USING (company_id)
 WHERE j.status = 'open';
 
@@ -93,3 +114,9 @@ COMMENT ON COLUMN mart.open_jobs.is_new_grad IS
     'The title names an entry-level role as a whole word: new grad(s), college or university '
     'grad, graduate(s), entry level, early career, early talent, junior, jr. Any case. A '
     'posting can be both this and is_intern_coop.';
+COMMENT ON COLUMN mart.open_jobs.is_new IS
+    'New this week: first seen in the last 7 days, later than its board''s first load (the '
+    'board''s earliest first_seen_at), so a newly added board''s backlog doesn''t count.';
+COMMENT ON COLUMN mart.open_jobs.for_me IS
+    'Matches my alert rules: it has a telegram row in ops.alerts_sent. A posting alerted under '
+    'earlier, wider rules still counts.';
