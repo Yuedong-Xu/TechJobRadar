@@ -238,6 +238,84 @@ def test_a_posting_alerted_on_telegram_is_for_me(db: psycopg.Connection) -> None
     assert open_jobs(db, "job_id", "for_me") == [(alerted, True), (alerted + 1, False)]
 
 
+# Market views: the headline numbers and the employers.
+
+
+def add_small_market(db: psycopg.Connection) -> None:
+    """Add a small, known market: 4 open postings, 1 new this week, 1 alerted.
+
+    Acme (greenhouse) was first loaded 30 days ago; a list board (simplify) yesterday, so its
+    postings are its backlog, not new.
+    """
+    acme = add_board(db)
+    add_job(db, acme, 1, first_seen_at=days_ago(30), in_canada=True)
+    alerted = add_job(db, acme, 2, first_seen_at=days_ago(2), in_canada=True, in_ontario=True)
+    add_job(db, acme, 3, first_seen_at=days_ago(30), status="closed")
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    yesterday = days_ago(1)
+    add_job(db, simplify, 1, company_name="TD Bank", first_seen_at=yesterday, in_canada=True)
+    add_job(db, simplify, 2, company_name="RBC", first_seen_at=yesterday)
+    db.execute(
+        "INSERT INTO ops.alerts_sent (job_id, channel, sent_at) VALUES (%s, 'telegram', %s)",
+        (alerted, T0),
+    )
+
+
+def summary(db: psycopg.Connection) -> tuple[Any, ...] | None:
+    """Return the four counts of mart.market_summary."""
+    columns = "open_postings, new_this_week, for_me, for_me_new_this_week"
+    return db.execute(f"SELECT {columns} FROM mart.market_summary").fetchone()
+
+
+def test_the_summary_counts_a_known_market(db: psycopg.Connection) -> None:
+    add_small_market(db)
+
+    assert summary(db) == (4, 1, 1, 1)
+
+
+def test_the_summary_matches_a_hand_written_query_on_core(db: psycopg.Connection) -> None:
+    add_small_market(db)
+    # Written straight against core.*, without the views: the check PLAN.md's Step 8 asks for.
+    hand_written = db.execute(
+        """
+        SELECT count(*),
+               count(*) FILTER (WHERE EXISTS (
+                   SELECT 1 FROM ops.alerts_sent a
+                   WHERE a.job_id = j.job_id AND a.channel = 'telegram'))
+        FROM core.jobs j WHERE j.status = 'open'
+        """
+    ).fetchone()
+
+    view = db.execute("SELECT open_postings, for_me FROM mart.market_summary").fetchone()
+    assert view == hand_written
+
+
+def test_an_empty_database_gives_zeros_not_no_row(db: psycopg.Connection) -> None:
+    assert summary(db) == (0, 0, 0, 0)
+    assert db.execute("SELECT data_as_of FROM mart.market_summary").fetchone() == (None,)
+
+
+def test_data_as_of_is_the_latest_fetch_that_saw_a_posting(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_job(db, acme, 1, last_seen_at=T0)
+    add_job(db, acme, 2, last_seen_at=T0 + timedelta(hours=1))
+
+    as_of = db.execute("SELECT data_as_of FROM mart.market_summary").fetchone()
+    assert as_of == (T0 + timedelta(hours=1),)
+
+
+def test_open_postings_are_counted_per_employer(db: psycopg.Connection) -> None:
+    add_small_market(db)
+
+    rows = db.execute(
+        "SELECT company, open_postings, open_in_canada FROM mart.open_by_company ORDER BY company"
+    ).fetchall()
+
+    # The list board counts under each posting's own employer, never under its own name.
+    assert rows == [("Acme", 2, 2), ("RBC", 1, 0), ("TD Bank", 1, 1)]
+    assert sum(open_postings for _, open_postings, _ in rows) == 4  # every open posting, once
+
+
 # Conventions.
 
 
