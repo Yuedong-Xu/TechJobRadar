@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
+.PHONY: setup db-up db-down db-migrate api discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -56,6 +56,10 @@ telegram-chat-id:
 # One full local cycle: fetch every watched board, load the results, then send alerts.
 run:
 	$(PYTHON) -m techjobradar.cli run
+
+# Serve the dashboard's API on http://localhost:8000 (docs at /docs); reloads on code changes.
+api:
+	$(PYTHON) -m uvicorn techjobradar.api.app:app --reload --port 8000
 
 test:
 	$(PYTHON) -m pytest

@@ -9,6 +9,7 @@ description = "Hourly pipeline on AWS that tracks job postings from public ATS j
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.35",  # AWS SDK: S3 and SSM from the Lambdas (Step 6)
+    "fastapi>=0.168",  # the dashboard's read-only JSON API (Step 8)
     "httpx>=0.29",
     "psycopg[binary]>=3.2",
     "pydantic>=2.14",
@@ -20,6 +21,7 @@ dev = [
     "pytest>=8",
     "respx>=0.23",
     "ruff>=0.8",
+    "uvicorn>=0.58",  # serves the API locally (`make api`); Lambda doesn't need it
 ]
 
 [tool.setuptools.packages.find]
