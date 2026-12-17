@@ -10,7 +10,7 @@
 #   token:   the board's name in that source's links, for example "discord" in
 #            https://job-boards.greenhouse.io/discord. For simplify, the SimplifyJobs repo
 #            name. The internship repo is renamed every year (Summer2027-Internships, then
-#            Summer2028-...), so update that token when it moves.
+#            Summer2028-...): follow docs/runbook.md to rename the board, not just the token.
 #
 # The two simplify entries bring in the Workday postings of the SimplifyJobs lists, because
 # Workday's terms forbid fetching its sites (docs/sources.md).

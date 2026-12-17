@@ -9,21 +9,20 @@ there are hundreds of them. It is also a project to learn data engineering on AW
 
 ## What's real
 
-As of 2026-12-04:
+As of 2026-12-09:
 
 - **411 job boards** tracked, found by a discovery job over 2,053 seed companies
   (`docs/sources.md`); about **40,000 open postings**.
-- **Workday postings** through the SimplifyJobs lists (built locally in Step 7, not deployed
-  yet): Workday's terms forbid fetching its sites, so no request goes to Workday. A change in
-  the lists' format fails the fetch instead of loading nothing.
+- **Workday postings** through the SimplifyJobs lists (Step 7, about 2,500 open): Workday's
+  terms forbid fetching its sites, so no request goes to Workday. A change in the lists'
+  format fails the fetch instead of loading nothing.
 - **Runs hourly on AWS** with no laptop involved: fetch, load into RDS, alert.
 - **Alerts on Telegram**, each posting at most once, for postings that match my rules.
 - **Alarm emails** for crashes, failed boards, suspicious empties, and silence (no successful
   load in 3 hours). A forced failure was tested.
 - 400+ tests, run in CI; every load is idempotent and tested as such.
 
-Not yet: Workday on AWS (after the Step 6 check), the dashboard (Step 8), SmartRecruiters and
-Workable (Step 9).
+Not yet: the dashboard (Step 8), SmartRecruiters and Workable (Step 9).
 The plan and every decision are in [PLAN.md](PLAN.md).
 
 ## Architecture
