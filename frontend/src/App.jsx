@@ -1,5 +1,7 @@
 // The shell: the header with the three pages, and the page the hash names.
+import HealthPage from './pages/HealthPage.jsx'
 import JobsPage from './pages/JobsPage.jsx'
+import MarketPage from './pages/MarketPage.jsx'
 import { makeHash, useHashRoute } from './route.js'
 
 const TITLES = { jobs: 'Jobs', market: 'Market', health: 'Health' }
@@ -21,7 +23,8 @@ export default function App() {
       </header>
       <main>
         {page === 'jobs' && <JobsPage params={params} />}
-        {page !== 'jobs' && <p className="muted">The {TITLES[page]} page comes next.</p>}
+        {page === 'market' && <MarketPage params={params} />}
+        {page === 'health' && <HealthPage />}
       </main>
     </>
   )

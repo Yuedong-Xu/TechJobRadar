@@ -6,9 +6,9 @@
 // writes the hash, and the page re-reads it and asks the API again. Canada is on unless the
 // hash says canada=0, since that is the job search this tool is for.
 import { useEffect, useState } from 'react'
-import { getJson } from '../api.js'
 import { formatCount, formatDaysAgo } from '../format.js'
 import { makeHash } from '../route.js'
+import { useApi } from '../useApi.js'
 
 const FLAGS = [
   { key: 'canada', label: 'Canada' },
@@ -49,28 +49,8 @@ function go(filters, changes) {
 
 export default function JobsPage({ params }) {
   const filters = readFilters(params)
-  const apiParams = { ...filters, q: filters.q.trim() }
-  const requestKey = JSON.stringify(apiParams) // asks again whenever any filter changes
-
-  // The latest answer, tagged with the request it answers. "Loading" isn't stored: it is
-  // simply "the latest answer is for another request", worked out on every render.
-  const [answer, setAnswer] = useState({ key: null, body: null, error: null })
-  const loading = answer.key !== requestKey
-  const result = answer.body // the previous page stays visible while the next one loads
-  const error = loading ? null : answer.error
-
-  useEffect(() => {
-    // If the filters change before the answer arrives, the old request is cancelled, so a
-    // slow, stale answer can never overwrite the newer one.
-    const controller = new AbortController()
-    getJson('jobs', JSON.parse(requestKey), controller.signal)
-      .then((body) => setAnswer({ key: requestKey, body, error: null }))
-      .catch((reason) => {
-        if (reason.name === 'AbortError') return
-        setAnswer((previous) => ({ key: requestKey, body: previous.body, error: reason.message }))
-      })
-    return () => controller.abort()
-  }, [requestKey])
+  // Asks the API again whenever any filter changes; the previous page stays while it loads.
+  const { data: result, loading, error } = useApi('jobs', { ...filters, q: filters.q.trim() })
 
   return (
     <section aria-labelledby="jobs-title">

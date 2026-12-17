@@ -9,6 +9,14 @@
   --border: #e2e1dc;
   --accent: #2459c7;
   --accent-soft: #e6edfb;
+  --bar: #2459c7; /* chart bars: checked for lightness and contrast (dataviz validator) */
+  --track: #eeede8;
+  --good: #1d6b35;
+  --good-bg: #e3f4e8;
+  --warning: #8a5a00;
+  --warning-bg: #fdf1d8;
+  --critical: #b42318;
+  --critical-bg: #fde7e5;
   --badge-bg: #e3f4e8;
   --badge-text: #1d6b35;
   --error: #b42318;
@@ -27,6 +35,14 @@
     --border: #34332f;
     --accent: #8db1ff;
     --accent-soft: #24304a;
+    --bar: #5f8ae3; /* the light bar is too light for a dark surface */
+    --track: #2a2a27;
+    --good: #8fdca6;
+    --good-bg: #1e3a27;
+    --warning: #f2c76b;
+    --warning-bg: #3a2f17;
+    --critical: #ff8a80;
+    --critical-bg: #3f1f1c;
     --badge-bg: #1e3a27;
     --badge-text: #8fdca6;
     --error: #ff8a80;
@@ -235,4 +251,245 @@ table.jobs td.location {
 .pager button:disabled {
   cursor: default;
   opacity: 0.4;
+}
+
+/* Shared page pieces */
+
+.stack {
+  display: grid;
+  gap: 16px;
+}
+
+.page-heading h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.page-heading p {
+  margin: 4px 0 0;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.card {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.card h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.card-heading h2 {
+  margin: 0;
+}
+
+.table-wrap.flat {
+  border: 0;
+  border-radius: 0;
+}
+
+th.number,
+td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.two-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+
+/* Market: stat tiles */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px;
+}
+
+.tile {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tile:hover {
+  border-color: var(--accent);
+}
+
+.tile-label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.tile-value {
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Market: bar charts. Bars start at zero, are at most 14px thick, and have a rounded end
+   only where the value is; the label and number sit outside the bar. */
+
+.chart {
+  margin: 0;
+}
+
+.chart figcaption p {
+  margin: -8px 0 12px;
+}
+
+.bars {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 9.5rem 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.bar-label {
+  font-size: 0.9rem;
+}
+
+.bar-track {
+  height: 14px;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--bar);
+  border-radius: 0 4px 4px 0;
+}
+
+.bar-value {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bar-row:hover .bar-label {
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .bar-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .bar-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* Market: the ranking toggle */
+
+.toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.toggle a {
+  padding: 4px 12px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.toggle a[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Health: status chips. Colour always comes with a symbol and the label's text. */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--track);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.chip.small {
+  padding: 1px 8px;
+  font-size: 0.8rem;
+}
+
+.chip.good {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.chip.warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.chip.critical {
+  background: var(--critical-bg);
+  color: var(--critical);
+}
+
+details.card summary {
+  cursor: pointer;
+}
+
+details.card summary h2 {
+  display: inline;
+  margin: 0;
+}
+
+details[open].card summary {
+  margin-bottom: 12px;
 }

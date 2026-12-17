@@ -22,7 +22,7 @@ As of 2026-12-09:
   load in 3 hours). A forced failure was tested.
 - 400+ tests, run in CI; every load is idempotent and tested as such.
 
-Not yet: the dashboard (Step 8), SmartRecruiters and Workable (Step 9).
+Not yet: the dashboard on AWS (Step 8, built locally), SmartRecruiters and Workable (Step 9).
 The plan and every decision are in [PLAN.md](PLAN.md).
 
 ## Architecture
@@ -92,6 +92,32 @@ every setting. `docs/runbook.md` covers every alarm and the everyday tasks.
 - **Cost:** about $16 a month, almost all RDS, paid from AWS Free plan credits
   (PLAN.md §10). A $20 budget sends email alerts.
 
+## Dashboard
+
+Three pages over the current postings (Step 8; built locally, deployed on AWS next):
+
+- **Jobs**: open postings with filters (Canada, Ontario, remote, intern / co-op, new grad, new
+  this week, matching my alerts, keyword), 50 per page. Each links to the original posting;
+  descriptions are never shown.
+- **Market**: open postings, new this week and matching my alerts; who is hiring most; where
+  the jobs are; remote or not. Every number is defined in `docs/metrics.md`.
+- **Health**: each board's latest fetch, labelled ok, empty, suspicious empty, not found,
+  failed or stale, problems first.
+
+```
+React (frontend/) ──> FastAPI (techjobradar/api/, read-only) ──> mart views ──> core tables
+```
+
+- **Numbers are SQL views** in the `mart` schema (`sql/migrations/0008`–`0011`), so every page
+  means the same thing by "open", "new" or "for me". The API reads only those views.
+- **Checked against a hand-written query.** `make check-counts` recomputes the Market numbers
+  straight from `core.*`, written a second way; the tests run the same queries.
+- **Read-only.** The API's database connection refuses writes; filters are a fixed list, and the
+  keyword is a query parameter, never SQL.
+
+Run it: `make api` in one terminal, `make web` in another, then open http://localhost:5173.
+The API documents itself at http://localhost:8000/docs.
+
 ## Docs
 
 | File | What |
@@ -102,6 +128,7 @@ every setting. `docs/runbook.md` covers every alarm and the everyday tasks.
 | [docs/data-dictionary.md](docs/data-dictionary.md) | Every table and column |
 | [docs/sources.md](docs/sources.md) | Each ATS API: endpoint, fields, quirks |
 | [docs/alerts.md](docs/alerts.md) | Telegram setup, rules, the outbox |
+| [docs/metrics.md](docs/metrics.md) | What every dashboard number means, and the rules they follow |
 | [DEVLOG.md](DEVLOG.md) | Real bugs: symptom, cause, fix, and whether AI-written code was involved |
 
 ## Being a polite client
