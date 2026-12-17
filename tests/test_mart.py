@@ -408,6 +408,93 @@ def test_postings_are_counted_per_workplace_type(db: psycopg.Connection) -> None
     ]
 
 
+# Health view: one label per board.
+
+
+def set_fetch(
+    db: psycopg.Connection,
+    company_id: int,
+    status: str | None,
+    hours: float = 0,
+    empty_since: datetime | None = None,
+) -> None:
+    """Store a board's latest fetch as the loader would: its status, `hours` after T0."""
+    db.execute(
+        "UPDATE core.companies SET last_status = %s, last_fetched_at = %s, empty_since = %s"
+        " WHERE company_id = %s",
+        (status, None if status is None else T0 + timedelta(hours=hours), empty_since, company_id),
+    )
+
+
+def health(db: psycopg.Connection) -> dict[str, str]:
+    """Return {board name: health}."""
+    return dict(db.execute("SELECT name, health FROM mart.board_health").fetchall())
+
+
+@pytest.mark.parametrize(
+    ("status", "health_label"),
+    [("success", "ok"), ("empty", "empty"), ("failed", "failed"), ("not_found", "not_found")],
+)
+def test_the_latest_fetch_decides_a_boards_health(
+    db: psycopg.Connection, status: str, health_label: str
+) -> None:
+    set_fetch(db, add_board(db), status)
+
+    assert health(db) == {"Acme": health_label}
+
+
+def test_a_board_not_loaded_since_the_status_was_added_is_unknown(db: psycopg.Connection) -> None:
+    add_board(db)  # last_status NULL
+
+    assert health(db) == {"Acme": "unknown"}
+
+
+def test_an_empty_board_is_suspicious_for_24_hours_then_believed(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    empty_since = T0
+
+    set_fetch(db, acme, "empty", hours=23, empty_since=empty_since)
+    assert health(db) == {"Acme": "suspicious_empty"}
+
+    set_fetch(db, acme, "empty", hours=24, empty_since=empty_since)  # the loader keeps it set
+    assert health(db) == {"Acme": "empty"}
+
+
+def test_a_board_left_out_of_the_latest_runs_is_stale(db: psycopg.Connection) -> None:
+    fresh, gone, late = add_board(db, "Fresh"), add_board(db, "Gone"), add_board(db, "Late")
+    set_fetch(db, fresh, "success", hours=10)
+    set_fetch(db, gone, "success", hours=7)  # 3 hours behind the newest fetch
+    set_fetch(db, late, "success", hours=9.5)  # a fetch late in the same run: fine
+
+    assert health(db) == {"Fresh": "ok", "Gone": "stale", "Late": "ok"}
+
+
+def test_stale_wins_over_an_old_failure(db: psycopg.Connection) -> None:
+    fresh, gone = add_board(db, "Fresh"), add_board(db, "Gone")
+    set_fetch(db, fresh, "success", hours=10)
+    set_fetch(db, gone, "failed", hours=1)  # failed long ago, and no fetch since
+
+    assert health(db)["Gone"] == "stale"
+
+
+def test_a_failed_fetch_wins_over_an_earlier_suspicious_empty(db: psycopg.Connection) -> None:
+    # A failed fetch leaves empty_since as it was; the latest fact is the failure.
+    set_fetch(db, add_board(db), "failed", hours=2, empty_since=T0)
+
+    assert health(db) == {"Acme": "failed"}
+
+
+def test_each_board_shows_its_open_postings(db: psycopg.Connection) -> None:
+    acme = add_board(db, "Acme")
+    add_board(db, "Quiet")
+    add_job(db, acme, 1)
+    add_job(db, acme, 2)
+    add_job(db, acme, 3, status="closed")
+
+    rows = db.execute("SELECT name, open_postings FROM mart.board_health ORDER BY name").fetchall()
+    assert rows == [("Acme", 2), ("Quiet", 0)]  # a board with no postings is still listed
+
+
 # Conventions.
 
 
