@@ -38,7 +38,7 @@ TechJobRadar is an hourly pipeline on AWS that tracks job postings from public A
 
 These are the intended targets. Create them in Phase 0 and keep this list accurate.
 
-- `make setup` — install dependencies into the active conda env, create `.env`, start Docker services
+- `make setup` — install dependencies into the active conda env (Python, and the dashboard's npm packages; Node 24 is installed in the env with `conda install -c conda-forge nodejs=24`), create `.env`, start Docker services
 - `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
 - `make run` — one full local cycle: `make fetch`, then `make load`, then `make alert` (skipped, with a note, if there is no `config/alerts.yaml`)
@@ -56,6 +56,8 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make database-url` — set `DATABASE_URL` on the load and migrate Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
 - `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make api` — serve the dashboard's read-only API on http://localhost:8000 from the local database; its documentation is at `/docs`
+- `make web` — serve the dashboard on http://localhost:5173 with live reload; run `make api` alongside it, since `/api` is forwarded there
+- `make web-check` — lint the dashboard (oxlint) and build it into `frontend/dist`, as CI does
 - `make check-counts` — recompute the Market numbers straight from `core.*` (`scripts/check_counts.sql`) in the local database, to compare with the dashboard
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`

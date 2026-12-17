@@ -4,8 +4,11 @@ export
 
 PYTHON ?= python
 CONDA_ENV := techjobradar
+# npm from the conda env first (Node 24 is installed there), even if the shell's PATH puts
+# another Node ahead of it. Runs in frontend/.
+NPM = PATH="$(CONDA_PREFIX)/bin:$$PATH" npm --prefix frontend
 
-.PHONY: setup db-up db-down db-migrate api check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
+.PHONY: setup db-up db-down db-migrate api web web-check check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -14,6 +17,7 @@ setup:
 		exit 1; \
 	fi
 	$(PYTHON) -m pip install -e ".[dev]"
+	$(NPM) ci
 	@[ -f .env ] || (cp .env.example .env && echo "Created .env from .env.example")
 	docker compose up -d --wait
 
@@ -60,6 +64,15 @@ run:
 # Serve the dashboard's API on http://localhost:8000 (docs at /docs); reloads on code changes.
 api:
 	$(PYTHON) -m uvicorn techjobradar.api.app:app --reload --port 8000
+
+# Serve the dashboard on http://localhost:5173, reloading on changes; /api goes to `make api`.
+web:
+	$(NPM) run dev
+
+# Check the dashboard's code (oxlint) and build it into frontend/dist, as CI does.
+web-check:
+	$(NPM) run lint
+	$(NPM) run build
 
 # Recompute the Market page's numbers straight from core.*, without the mart views, in the
 # local database (scripts/check_counts.sql). Compare with the page or GET /api/market.
