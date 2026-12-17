@@ -364,3 +364,51 @@ def test_a_corrected_employer_is_overwritten(db: psycopg.Connection) -> None:
     load_envelope(db, simplify_envelope([listing(1, "Acme Bank")], hour=1))
 
     assert db.execute("SELECT company_name FROM core.jobs").fetchall() == [("Acme Bank",)]
+
+
+# What the latest fetch found (migration 0007), for the dashboard's Health page.
+
+
+def latest_fetch(db: psycopg.Connection) -> tuple[Any, ...] | None:
+    """Return (last_status, last_fetched_at, empty_since) of the only board."""
+    query = "SELECT last_status, last_fetched_at, empty_since FROM core.companies"
+    return db.execute(query).fetchone()
+
+
+@pytest.mark.parametrize(
+    ("jobs", "status"),
+    [([job(1)], "success"), ([], "empty"), ([], "failed"), ([], "not_found")],
+)
+def test_every_fetch_records_its_status_and_time(
+    db: psycopg.Connection, jobs: list[Any], status: str
+) -> None:
+    load_envelope(db, envelope(jobs, hour=3, status=status))
+
+    assert latest_fetch(db) == (status, T0 + timedelta(hours=3), None)
+
+
+def test_a_failed_fetch_after_a_good_one_shows_the_failure(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1)], hour=0))
+
+    load_envelope(db, envelope([], hour=1, status="failed"))
+
+    assert latest_fetch(db) == ("failed", T0 + timedelta(hours=1), None)
+    assert states(db) == [("1", "open", 0)]  # and still closes nothing
+
+
+def test_an_older_file_cannot_overwrite_the_latest_status(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([], hour=2, status="failed"))
+
+    load_envelope(db, envelope([job(1)], hour=1))  # older run, arriving late: skipped
+
+    assert latest_fetch(db) == ("failed", T0 + timedelta(hours=2), None)
+
+
+def test_a_suspicious_empty_records_an_empty_fetch(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(n) for n in range(1, 6)], hour=0))
+
+    load_envelope(db, envelope([], hour=1))
+
+    one_hour_later = T0 + timedelta(hours=1)
+    # The fetch itself was empty; empty_since is what makes it suspicious.
+    assert latest_fetch(db) == ("empty", one_hour_later, one_hour_later)

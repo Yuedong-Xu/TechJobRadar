@@ -230,12 +230,23 @@ def _finish(
     envelope: dict[str, Any],
     empty_since: datetime | None,
 ) -> None:
-    """Record that this run is loaded for the board, with its latest name and token spelling."""
+    """Record that this run is loaded for the board: its latest name and token spelling, and
+    what the fetch found (status and time), failed fetches included, for the Health page.
+    """
     conn.execute(
         "UPDATE core.companies"
-        " SET name = %s, board_token = %s, last_run_id = %s, empty_since = %s"
+        " SET name = %s, board_token = %s, last_run_id = %s, empty_since = %s,"
+        "     last_status = %s, last_fetched_at = %s"
         " WHERE company_id = %s",
-        (envelope["company"], envelope["token"], envelope["run_id"], empty_since, company_id),
+        (
+            envelope["company"],
+            envelope["token"],
+            envelope["run_id"],
+            empty_since,
+            envelope["status"],
+            datetime.fromisoformat(envelope["fetched_at"]),
+            company_id,
+        ),
     )
 
 
