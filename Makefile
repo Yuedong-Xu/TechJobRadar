@@ -5,7 +5,7 @@ export
 PYTHON ?= python
 CONDA_ENV := techjobradar
 
-.PHONY: setup db-up db-down db-migrate api discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
+.PHONY: setup db-up db-down db-migrate api check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -60,6 +60,11 @@ run:
 # Serve the dashboard's API on http://localhost:8000 (docs at /docs); reloads on code changes.
 api:
 	$(PYTHON) -m uvicorn techjobradar.api.app:app --reload --port 8000
+
+# Recompute the Market page's numbers straight from core.*, without the mart views, in the
+# local database (scripts/check_counts.sql). Compare with the page or GET /api/market.
+check-counts:
+	docker compose exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -X -q -P pager=off' < scripts/check_counts.sql
 
 test:
 	$(PYTHON) -m pytest

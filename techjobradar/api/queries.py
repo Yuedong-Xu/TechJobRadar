@@ -116,3 +116,40 @@ def health(conn: psycopg.Connection) -> dict[str, Any]:
         counts[board["health"]] += 1
     fetched = [board["last_fetched_at"] for board in boards if board["last_fetched_at"]]
     return {"latest_fetch": max(fetched, default=None), "counts": counts, "boards": boards}
+
+
+# The Market page. "Who is hiring most?" can rank employers two ways; like the Jobs filters,
+# the request picks one of these fixed ORDER BY clauses and never writes SQL itself.
+TOP_COMPANIES = 20
+CompanyRanking = Literal["open", "in_canada"]
+COMPANY_ORDER: dict[str, str] = {
+    "open": "open_postings DESC, open_in_canada DESC, company",
+    "in_canada": "open_in_canada DESC, open_postings DESC, company",
+}
+
+SUMMARY = """
+    SELECT open_postings, new_this_week, for_me, for_me_new_this_week, data_as_of
+    FROM mart.market_summary
+"""
+REGIONS = "SELECT region, open_postings, share FROM mart.open_by_region ORDER BY sort_order"
+WORKPLACES = (
+    "SELECT workplace, open_postings, share FROM mart.open_by_workplace ORDER BY sort_order"
+)
+
+
+def market(conn: psycopg.Connection, rank_companies_by: CompanyRanking = "open") -> dict[str, Any]:
+    """Return the Market page: the headline numbers, the top employers, regions and workplaces.
+
+    Every number comes straight from a mart view (docs/metrics.md); nothing is computed here,
+    so the API and a hand-written query over the same views can't disagree.
+    """
+    companies = sql.SQL(
+        "SELECT company, open_postings, open_in_canada FROM mart.open_by_company"
+        " ORDER BY {order} LIMIT %(limit)s"
+    ).format(order=sql.SQL(COMPANY_ORDER[rank_companies_by]))
+    with conn.cursor(row_factory=dict_row) as cursor:
+        summary = cursor.execute(SUMMARY).fetchone() or {}
+        top = cursor.execute(companies, {"limit": TOP_COMPANIES}).fetchall()
+        regions = cursor.execute(REGIONS).fetchall()
+        workplaces = cursor.execute(WORKPLACES).fetchall()
+    return {**summary, "top_companies": top, "regions": regions, "workplaces": workplaces}

@@ -6,6 +6,7 @@ points DATABASE_URL at the throwaway test database, so the API reads the rows ea
 
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from techjobradar.api.app import app
 from techjobradar.db.connection import connect
-from tests.test_mart import T0, add_board, add_job, days_ago, set_fetch
+from tests.test_mart import T0, add_board, add_job, add_postings, days_ago, set_fetch
 
 
 @pytest.fixture
@@ -223,3 +224,83 @@ def test_a_posting_shows_only_what_the_page_needs(api: TestClient, db: psycopg.C
         "first_seen_at",
         "is_new",
     }
+
+
+# /api/market, checked against the hand-written queries in scripts/check_counts.sql
+
+
+CHECKS_FILE = Path(__file__).resolve().parents[1] / "scripts" / "check_counts.sql"
+
+
+def hand_written_checks() -> dict[str, str]:
+    """Return {name: query} for every "-- check: <name>" query in scripts/check_counts.sql."""
+    checks: dict[str, str] = {}
+    name = None
+    for line in CHECKS_FILE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("-- check: "):
+            name = line.removeprefix("-- check: ").strip()
+            checks[name] = ""
+        elif name is not None:
+            checks[name] += line + "\n"
+    return checks
+
+
+def add_bigger_market(db: psycopg.Connection) -> None:
+    """The Jobs market plus enough postings (over 10) for shares, on two kinds of board."""
+    add_jobs_market(db)
+    beta = add_board(db, "Beta")
+    for number, workplace in enumerate(["hybrid", "onsite", "unspecified", None, "remote"] * 2):
+        add_job(db, beta, number, workplace_type=workplace, in_canada=number % 2 == 0)
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, company_name="Beta", in_canada=True, in_ontario=True)
+    add_job(db, simplify, 2, company_name="TD Bank", in_canada=None, in_ontario=None, remote=None)
+
+
+def test_the_check_file_has_every_check() -> None:
+    assert set(hand_written_checks()) == {"summary", "top_companies", "regions", "workplaces"}
+
+
+def test_the_market_matches_the_hand_written_queries(
+    api: TestClient, db: psycopg.Connection
+) -> None:
+    add_bigger_market(db)
+    checks = {name: db.execute(query).fetchall() for name, query in hand_written_checks().items()}
+
+    body = api.get("/api/market").json()
+
+    summary = ("open_postings", "new_this_week", "for_me", "for_me_new_this_week")
+    assert [tuple(body[key] for key in summary)] == checks["summary"]
+    assert [
+        (c["company"], c["open_postings"], c["open_in_canada"]) for c in body["top_companies"]
+    ] == checks["top_companies"]
+    for key, rows in (("regions", body["regions"]), ("workplaces", body["workplaces"])):
+        label = key.removesuffix("s")
+        assert [(row[label], row["open_postings"]) for row in rows] == checks[key]
+        total = sum(row["open_postings"] for row in rows)
+        assert total == body["open_postings"]  # none dropped or counted twice
+        for row in rows:  # share = count / total: total ÷ total (docs/metrics.md)
+            assert row["share"] == pytest.approx(row["open_postings"] / total)
+
+
+def test_employers_can_be_ranked_by_postings_in_canada(
+    api: TestClient, db: psycopg.Connection
+) -> None:
+    acme, beta = add_board(db, "Acme"), add_board(db, "Beta")
+    add_postings(db, acme, 5, 1)  # 5 open, none in Canada
+    add_postings(db, beta, 2, 1, in_canada=True)
+
+    def ranking(by: str) -> list[str]:
+        companies = api.get(f"/api/market?rank_companies_by={by}").json()["top_companies"]
+        return [company["company"] for company in companies]
+
+    assert ranking("open") == ["Acme", "Beta"]
+    assert ranking("in_canada") == ["Beta", "Acme"]
+    assert api.get("/api/market?rank_companies_by=salary").status_code == 422
+
+
+def test_the_market_on_an_empty_database(api: TestClient) -> None:
+    body = api.get("/api/market").json()
+
+    assert (body["open_postings"], body["top_companies"], body["data_as_of"]) == (0, [], None)
+    assert {row["share"] for row in body["regions"] + body["workplaces"]} == {None}
+    assert len(body["regions"]) == 5 and len(body["workplaces"]) == 4  # zeros still listed

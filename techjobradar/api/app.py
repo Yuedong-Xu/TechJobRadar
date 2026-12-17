@@ -113,6 +113,50 @@ def get_jobs(
     return JobPage(**queries.jobs(conn, filters, page))
 
 
+class CompanyCount(BaseModel):
+    """One employer's open postings (mart.open_by_company)."""
+
+    company: str
+    open_postings: int
+    open_in_canada: int
+
+
+class RegionShare(BaseModel):
+    """One region's open postings and share (mart.open_by_region)."""
+
+    region: str
+    open_postings: int
+    share: float | None  # 0 to 1; None: fewer than 10 open postings, "not enough data"
+
+
+class WorkplaceShare(BaseModel):
+    """One workplace type's open postings and share (mart.open_by_workplace)."""
+
+    workplace: str
+    open_postings: int
+    share: float | None  # 0 to 1; None: fewer than 10 open postings, "not enough data"
+
+
+class Market(BaseModel):
+    """The Market page's numbers (docs/metrics.md)."""
+
+    open_postings: int
+    new_this_week: int
+    for_me: int
+    for_me_new_this_week: int
+    data_as_of: datetime | None
+    top_companies: list[CompanyCount]
+    regions: list[RegionShare]
+    workplaces: list[WorkplaceShare]
+
+
+@app.get("/api/market")
+def get_market(conn: Conn, rank_companies_by: queries.CompanyRanking = "open") -> Market:
+    """The headline counts, the top 20 employers (by all open postings, or by those in
+    Canada), and open postings per region and per workplace type with their shares."""
+    return Market(**queries.market(conn, rank_companies_by))
+
+
 @app.get("/api/health")
 def get_health(conn: Conn) -> Health:
     """Every board's latest fetch, labelled ok, empty, suspicious_empty, not_found, failed,

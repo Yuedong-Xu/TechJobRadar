@@ -56,6 +56,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make database-url` — set `DATABASE_URL` on the load and migrate Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
 - `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make api` — serve the dashboard's read-only API on http://localhost:8000 from the local database; its documentation is at `/docs`
+- `make check-counts` — recompute the Market numbers straight from `core.*` (`scripts/check_counts.sql`) in the local database, to compare with the dashboard
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 
