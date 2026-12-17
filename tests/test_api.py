@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from techjobradar.api.app import app
 from techjobradar.db.connection import connect
-from tests.test_mart import T0, add_board, add_job, set_fetch
+from tests.test_mart import T0, add_board, add_job, days_ago, set_fetch
 
 
 @pytest.fixture
@@ -76,3 +76,150 @@ def test_the_api_documents_itself(api: TestClient) -> None:
     paths = api.get("/openapi.json").json()["paths"]
 
     assert "/api/health" in paths
+
+
+# /api/jobs
+
+
+def add_jobs_market(db: psycopg.Connection) -> dict[str, int]:
+    """Add one posting of each kind the filters pick out; return {kind: job_id}."""
+    acme = add_board(db)
+    add_job(db, acme, 0, title="Office Manager", first_seen_at=days_ago(30))  # first load
+    ids = {
+        "toronto_intern": add_job(
+            db,
+            acme,
+            1,
+            title="Data Engineering Intern",
+            in_canada=True,
+            in_ontario=True,
+            first_seen_at=days_ago(1),
+        ),
+        "vancouver_new_grad": add_job(
+            db,
+            acme,
+            2,
+            title="Software Engineer, New Grad",
+            in_canada=True,
+            first_seen_at=days_ago(10),
+        ),
+        "remote_canada": add_job(
+            db,
+            acme,
+            3,
+            title="Backend Engineer",
+            in_canada=True,
+            remote=True,
+            workplace_type="remote",
+            first_seen_at=days_ago(20),
+        ),
+        "us_remote": add_job(
+            db,
+            acme,
+            4,
+            title="Data Analyst",
+            remote=True,
+            first_seen_at=days_ago(25),
+        ),
+    }
+    db.execute(
+        "INSERT INTO ops.alerts_sent (job_id, channel, sent_at) VALUES (%s, 'telegram', %s)",
+        (ids["toronto_intern"], T0),
+    )
+    return ids
+
+
+def found(api: TestClient, query: str = "") -> list[int]:
+    """Return the job_ids /api/jobs?<query> lists, in its order."""
+    response = api.get(f"/api/jobs?{query}")
+    assert response.status_code == 200, response.text
+    return [job["job_id"] for job in response.json()["jobs"]]
+
+
+def test_no_filter_lists_every_open_posting_newest_first(
+    api: TestClient, db: psycopg.Connection
+) -> None:
+    ids = add_jobs_market(db)
+    add_job(db, add_board(db, "Gone"), 1, status="closed")
+
+    assert found(api) == [
+        ids["toronto_intern"],
+        ids["vancouver_new_grad"],
+        ids["remote_canada"],
+        ids["us_remote"],
+        1,  # Acme's first-load posting, seen 30 days ago
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "kinds"),
+    [
+        ("canada=true", ["toronto_intern", "vancouver_new_grad", "remote_canada"]),
+        ("ontario=true", ["toronto_intern"]),
+        ("remote=true", ["remote_canada", "us_remote"]),
+        ("canada=true&remote=true", ["remote_canada"]),  # filters combine with AND
+        ("new=true", ["toronto_intern"]),
+        ("for_me=true", ["toronto_intern"]),
+        ("level=intern_coop", ["toronto_intern"]),
+        ("level=new_grad", ["vancouver_new_grad"]),
+        ("q=engineer", ["toronto_intern", "vancouver_new_grad", "remote_canada"]),  # any case
+        ("q=ACME", ["toronto_intern", "vancouver_new_grad", "remote_canada", "us_remote"]),
+    ],
+)
+def test_each_filter_keeps_only_its_postings(
+    api: TestClient, db: psycopg.Connection, query: str, kinds: list[str]
+) -> None:
+    ids = add_jobs_market(db)
+    expected = [ids[kind] for kind in kinds]
+    if query == "q=ACME":
+        expected.append(1)  # the employer matches every Acme posting
+
+    assert found(api, query) == expected
+
+
+def test_an_unknown_level_is_refused_before_any_sql(api: TestClient) -> None:
+    response = api.get("/api/jobs?level=senior")
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("keyword", ["'; DROP TABLE core.jobs; --", "%", "_", "\\"])
+def test_a_keyword_is_only_ever_text(api: TestClient, db: psycopg.Connection, keyword: str) -> None:
+    add_jobs_market(db)
+
+    assert api.get("/api/jobs", params={"q": keyword}).json()["total"] == 0
+    assert db.execute("SELECT count(*) FROM core.jobs").fetchone() == (5,)  # table still there
+
+
+def test_postings_come_in_pages_of_fifty(api: TestClient, db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    for number in range(1, 121):
+        add_job(db, acme, number)
+
+    first, last, beyond = (api.get(f"/api/jobs?page={n}").json() for n in (1, 3, 4))
+
+    assert (first["total"], first["pages"], len(first["jobs"])) == (120, 3, 50)
+    assert len(last["jobs"]) == 20
+    assert beyond["jobs"] == [] and beyond["total"] == 120
+    every_id = [
+        job["job_id"] for n in (1, 2, 3) for job in api.get(f"/api/jobs?page={n}").json()["jobs"]
+    ]
+    assert sorted(every_id) == list(range(1, 121))  # each posting on exactly one page
+    assert api.get("/api/jobs?page=0").status_code == 422
+
+
+def test_a_posting_shows_only_what_the_page_needs(api: TestClient, db: psycopg.Connection) -> None:
+    add_job(db, add_board(db), 1, department="Data", location="Toronto, ON")
+
+    [job] = api.get("/api/jobs").json()["jobs"]
+
+    assert set(job) == {
+        "job_id",
+        "title",
+        "company",
+        "location",
+        "workplace",
+        "url",
+        "first_seen_at",
+        "is_new",
+    }

@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel
 
 from techjobradar.api import queries
@@ -59,6 +59,58 @@ class Health(BaseModel):
     latest_fetch: datetime | None
     counts: dict[str, int]
     boards: list[Board]
+
+
+class Job(BaseModel):
+    """One open posting as the Jobs page shows it: no description (CLAUDE.md rule 6)."""
+
+    job_id: int
+    title: str
+    company: str
+    location: str | None
+    workplace: str
+    url: str | None
+    first_seen_at: datetime
+    is_new: bool
+
+
+class JobPage(BaseModel):
+    """One page of open postings, and how many match in all."""
+
+    total: int
+    page: int
+    page_size: int
+    pages: int
+    jobs: list[Job]
+
+
+@app.get("/api/jobs")
+def get_jobs(
+    conn: Conn,
+    canada: bool = False,
+    ontario: bool = False,
+    remote: bool = False,
+    new: bool = False,
+    for_me: bool = False,
+    level: queries.Level | None = None,
+    q: Annotated[str | None, Query(max_length=100, description="Keyword")] = None,
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+) -> JobPage:
+    """Open postings matching every filter switched on, newest first, 50 per page.
+
+    level must be intern_coop or new_grad; FastAPI answers 422 for anything else, before any
+    SQL runs. q is a keyword found in the title or the employer, in any case.
+    """
+    filters = queries.JobFilters(
+        canada=canada,
+        ontario=ontario,
+        remote=remote,
+        new=new,
+        for_me=for_me,
+        level=level,
+        keyword=(q or "").strip() or None,
+    )
+    return JobPage(**queries.jobs(conn, filters, page))
 
 
 @app.get("/api/health")
