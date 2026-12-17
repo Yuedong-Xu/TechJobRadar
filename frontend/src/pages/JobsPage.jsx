@@ -47,15 +47,22 @@ function go(filters, changes) {
   })
 }
 
-export default function JobsPage({ params }) {
+export default function JobsPage({ params, isPublic }) {
   const filters = readFilters(params)
+  if (isPublic) filters.for_me = false // the public site has no "for me"
   // Asks the API again whenever any filter changes; the previous page stays while it loads.
   const { data: result, loading, error } = useApi('jobs', { ...filters, q: filters.q.trim() })
 
   return (
     <section aria-labelledby="jobs-title">
       <h1 id="jobs-title" className="visually-hidden">Open postings</h1>
-      <Filters filters={filters} />
+      <Filters filters={filters} isPublic={isPublic} />
+      {isPublic && (
+        <p className="muted small">
+          Workday postings from the SimplifyJobs lists are counted on the Market page but not
+          listed here: their lists have no licence to republish.
+        </p>
+      )}
 
       {error && <p role="alert" className="error">Couldn’t load postings: {error}</p>}
       {result && (
@@ -77,7 +84,7 @@ export default function JobsPage({ params }) {
   )
 }
 
-function Filters({ filters }) {
+function Filters({ filters, isPublic }) {
   // The keyword box keeps its own text and writes it to the hash 300 ms after typing stops,
   // so the API isn't asked once per keystroke.
   const [keyword, setKeyword] = useState(filters.q)
@@ -98,7 +105,7 @@ function Filters({ filters }) {
     <form className="filters" onSubmit={(event) => event.preventDefault()}>
       <fieldset>
         <legend className="visually-hidden">Show only</legend>
-        {FLAGS.map(({ key, label }) => (
+        {FLAGS.filter(({ key }) => !(isPublic && key === 'for_me')).map(({ key, label }) => (
           <label key={key} className="check">
             <input
               type="checkbox"

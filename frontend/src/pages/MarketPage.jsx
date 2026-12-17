@@ -33,12 +33,14 @@ export default function MarketPage({ params }) {
           value={data.new_this_week}
           href={makeHash('jobs', { canada: '0', new: true })}
         />
-        <StatTile
-          label="Match my alerts"
-          value={data.for_me}
-          note={`${formatCount(data.for_me_new_this_week)} new this week`}
-          href={makeHash('jobs', { canada: '0', for_me: true })}
-        />
+        {data.for_me !== null && ( // null on the public site, which says nothing about my alerts
+          <StatTile
+            label="Match my alerts"
+            value={data.for_me}
+            note={`${formatCount(data.for_me_new_this_week)} new this week`}
+            href={makeHash('jobs', { canada: '0', for_me: true })}
+          />
+        )}
       </div>
 
       <div className="two-columns">

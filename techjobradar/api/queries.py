@@ -27,6 +27,12 @@ FLAG_CONDITIONS: dict[str, str] = {
     "new": "is_new",  # new this week (docs/metrics.md)
     "for_me": "for_me",  # matches my alert rules
 }
+# The public site (TJR_PUBLIC, app.py) doesn't list SimplifyJobs postings: the lists have no
+# licence, and TechJobRadar uses them for my own search and never republishes them (PLAN.md,
+# "Workday through SimplifyJobs"). They still count in the Market numbers, which are totals,
+# not a copy of the list.
+PUBLIC_CONDITION = "source <> 'simplify'"
+
 LEVEL_CONDITIONS: dict[str, str] = {
     "intern_coop": "is_intern_coop",
     "new_grad": "is_new_grad",
@@ -47,6 +53,7 @@ class JobFilters:
     for_me: bool = False
     level: Level | None = None
     keyword: str | None = None  # found in the title or the employer, in any case
+    public: bool = False  # the public site: leave out postings it may not list
 
 
 def jobs(conn: psycopg.Connection, filters: JobFilters, page: int = 1) -> dict[str, Any]:
@@ -60,6 +67,8 @@ def jobs(conn: psycopg.Connection, filters: JobFilters, page: int = 1) -> dict[s
         sql.SQL(condition) for name, condition in FLAG_CONDITIONS.items() if getattr(filters, name)
     ]
     params: dict[str, Any] = {"limit": PAGE_SIZE, "offset": (page - 1) * PAGE_SIZE}
+    if filters.public:
+        conditions.append(sql.SQL(PUBLIC_CONDITION))
     if filters.level:
         conditions.append(sql.SQL(LEVEL_CONDITIONS[filters.level]))
     if filters.keyword:

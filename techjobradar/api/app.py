@@ -6,14 +6,20 @@ one function in queries.py, and returns its result in a pydantic model. The mode
 API's contract: FastAPI checks every response against them and publishes them in /docs.
 
 Only what the dashboard shows leaves the database: never a description (CLAUDE.md rule 6).
+
+The public site runs with TJR_PUBLIC=1 (decided 2026-12-17). It then lists no SimplifyJobs
+posting (their lists have no licence) and hides everything about my alert rules ("for me"),
+which would show what I'm looking for. The API leaves these out itself, so hiding a button
+in the page isn't what protects them. Locally TJR_PUBLIC is unset and everything shows.
 """
 
+import os
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from techjobradar.api import queries
@@ -37,6 +43,23 @@ def get_conn() -> Iterator[psycopg.Connection]:
 
 
 Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+
+
+def is_public() -> bool:
+    """True on the public site: TJR_PUBLIC is set to 1 or true. Read on every request."""
+    return os.environ.get("TJR_PUBLIC", "").strip().lower() in ("1", "true")
+
+
+class Config(BaseModel):
+    """What the page needs to know about this site before it shows anything."""
+
+    public: bool  # True: no "for me" anywhere, and SimplifyJobs postings aren't listed
+
+
+@app.get("/api/config")
+def get_config() -> Config:
+    """Whether this is the public site, so the page can leave out what the API won't serve."""
+    return Config(public=is_public())
 
 
 class Board(BaseModel):
@@ -99,8 +122,12 @@ def get_jobs(
     """Open postings matching every filter switched on, newest first, 50 per page.
 
     level must be intern_coop or new_grad; FastAPI answers 422 for anything else, before any
-    SQL runs. q is a keyword found in the title or the employer, in any case.
+    SQL runs. q is a keyword found in the title or the employer, in any case. On the public
+    site, SimplifyJobs postings aren't listed and for_me is refused (403).
     """
+    public = is_public()
+    if public and for_me:
+        raise HTTPException(status_code=403, detail="for_me isn't available on the public site")
     filters = queries.JobFilters(
         canada=canada,
         ontario=ontario,
@@ -109,6 +136,7 @@ def get_jobs(
         for_me=for_me,
         level=level,
         keyword=(q or "").strip() or None,
+        public=public,
     )
     return JobPage(**queries.jobs(conn, filters, page))
 
@@ -142,8 +170,8 @@ class Market(BaseModel):
 
     open_postings: int
     new_this_week: int
-    for_me: int
-    for_me_new_this_week: int
+    for_me: int | None  # None on the public site
+    for_me_new_this_week: int | None  # None on the public site
     data_as_of: datetime | None
     top_companies: list[CompanyCount]
     regions: list[RegionShare]
@@ -154,7 +182,10 @@ class Market(BaseModel):
 def get_market(conn: Conn, rank_companies_by: queries.CompanyRanking = "open") -> Market:
     """The headline counts, the top 20 employers (by all open postings, or by those in
     Canada), and open postings per region and per workplace type with their shares."""
-    return Market(**queries.market(conn, rank_companies_by))
+    market = queries.market(conn, rank_companies_by)
+    if is_public():
+        market.update(for_me=None, for_me_new_this_week=None)
+    return Market(**market)
 
 
 @app.get("/api/health")

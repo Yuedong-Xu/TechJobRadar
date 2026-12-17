@@ -311,6 +311,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the r√©sum√
 - The `mart` views for the Market page, as a migration in `sql/`.
 - Deployment: React on S3 + CloudFront; FastAPI as a Lambda in the VPC. Check the cost before choosing.
 - The page shows only title, company, location, workplace type and a link (hard rule 6).
+- **The site is public (decided 2026-12-17)**, and may be opened to others later. With `TJR_PUBLIC=1` the API itself leaves out what mustn't be public: it lists no SimplifyJobs posting (the lists have no licence; their postings still count in the Market totals), and it hides everything about my alert rules ("for me"), which would show what I'm looking for. The board list on the Health page stays visible. Locally, everything shows.
 
 **Learn:** web APIs and FastAPI, React components and data fetching, SQL views, static hosting and CDNs.
 

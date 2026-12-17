@@ -114,6 +114,9 @@ React (frontend/) ──> FastAPI (techjobradar/api/, read-only) ──> mart vi
   straight from `core.*`, written a second way; the tests run the same queries.
 - **Read-only.** The API's database connection refuses writes; filters are a fixed list, and the
   keyword is a query parameter, never SQL.
+- **Public mode.** On the public site (`TJR_PUBLIC=1`) the API lists no SimplifyJobs posting
+  (their lists have no licence to republish; they still count in the totals) and says nothing
+  about my alert rules.
 
 Run it: `make api` in one terminal, `make web` in another, then open http://localhost:5173.
 The API documents itself at http://localhost:8000/docs.

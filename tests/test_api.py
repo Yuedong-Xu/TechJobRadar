@@ -18,8 +18,9 @@ from tests.test_mart import T0, add_board, add_job, add_postings, days_ago, set_
 
 
 @pytest.fixture
-def api(db: psycopg.Connection) -> Iterator[TestClient]:
-    """A client for the app, reading the test database."""
+def api(db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """A client for the app, reading the test database, as the local (not public) site."""
+    monkeypatch.delenv("TJR_PUBLIC", raising=False)
     with TestClient(app) as client:
         yield client
 
@@ -304,3 +305,50 @@ def test_the_market_on_an_empty_database(api: TestClient) -> None:
     assert (body["open_postings"], body["top_companies"], body["data_as_of"]) == (0, [], None)
     assert {row["share"] for row in body["regions"] + body["workplaces"]} == {None}
     assert len(body["regions"]) == 5 and len(body["workplaces"]) == 4  # zeros still listed
+
+
+# The public site (TJR_PUBLIC=1): no SimplifyJobs postings listed, nothing about "for me".
+
+
+def add_public_market(db: psycopg.Connection) -> None:
+    """One Greenhouse posting that was alerted, and one SimplifyJobs posting."""
+    acme = add_board(db)
+    alerted = add_job(db, acme, 1, in_canada=True)
+    db.execute(
+        "INSERT INTO ops.alerts_sent (job_id, channel, sent_at) VALUES (%s, 'telegram', %s)",
+        (alerted, T0),
+    )
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, company_name="TD Bank", in_canada=True)
+
+
+def test_the_local_site_shows_everything(api: TestClient, db: psycopg.Connection) -> None:
+    add_public_market(db)
+
+    assert api.get("/api/config").json() == {"public": False}
+    assert api.get("/api/jobs").json()["total"] == 2
+    assert api.get("/api/market").json()["for_me"] == 1
+
+
+def test_the_public_site_lists_no_simplify_posting(
+    api: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_public_market(db)
+    monkeypatch.setenv("TJR_PUBLIC", "1")
+
+    assert api.get("/api/config").json() == {"public": True}
+    assert [job["company"] for job in api.get("/api/jobs").json()["jobs"]] == ["Acme"]
+    assert api.get("/api/jobs?q=TD").json()["total"] == 0  # not even by searching for it
+    # Totals aren't a copy of the list, so the Market numbers still count it.
+    assert api.get("/api/market").json()["open_postings"] == 2
+
+
+def test_the_public_site_says_nothing_about_my_alerts(
+    api: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_public_market(db)
+    monkeypatch.setenv("TJR_PUBLIC", "true")
+
+    market = api.get("/api/market").json()
+    assert (market["for_me"], market["for_me_new_this_week"]) == (None, None)
+    assert api.get("/api/jobs?for_me=true").status_code == 403
