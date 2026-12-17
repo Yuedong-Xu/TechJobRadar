@@ -81,7 +81,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 7. **Ask before adding cost or dependencies.** Ask before adding a dependency, creating any AWS resource, or doing anything that can cost money, and state the expected cost. Never create a NAT gateway.
 8. **Never drop rows silently.** Rows that fail validation are recorded with a reason.
 9. **Discovery approves only by rule.** A candidate is tracked automatically only if it passes the rules in `config/discovery.yaml`; everything else waits for my review. Probe slowly. After the bulk run, probe only new or changed seeds, once a day.
-10. **Metrics follow `docs/metrics.md`.** Shares are total ÷ total; salaries use medians; nothing is shown from fewer than 10 postings.
+10. **Metrics follow `docs/metrics.md`.** Shares are total ÷ total; salaries use medians; no share or statistic is shown from fewer than 10 postings (counts are exact and always shown).
 
 ## Conventions
 

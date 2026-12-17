@@ -5,6 +5,7 @@ in test_load.py), so every edge case can be set up exactly, then reads the views
 """
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import psycopg
@@ -314,6 +315,97 @@ def test_open_postings_are_counted_per_employer(db: psycopg.Connection) -> None:
     # The list board counts under each posting's own employer, never under its own name.
     assert rows == [("Acme", 2, 2), ("RBC", 1, 0), ("TD Bank", 1, 1)]
     assert sum(open_postings for _, open_postings, _ in rows) == 4  # every open posting, once
+
+
+# Share views: regions and workplace types.
+
+
+def by_region(db: psycopg.Connection) -> list[tuple[Any, ...]]:
+    """Return (region, open_postings, share) in the page's order."""
+    query = "SELECT region, open_postings, share FROM mart.open_by_region ORDER BY sort_order"
+    return db.execute(query).fetchall()
+
+
+def add_postings(
+    db: psycopg.Connection, company_id: int, count: int, start: int, **fields: Any
+) -> None:
+    """Add `count` open postings with the same fields, numbered from `start`."""
+    for number in range(start, start + count):
+        add_job(db, company_id, number, **fields)
+
+
+def test_a_share_is_the_groups_postings_over_all_postings(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_postings(db, acme, 4, 1, in_canada=True, in_ontario=True)
+    add_postings(db, acme, 6, 5)  # outside Canada
+
+    assert by_region(db) == [
+        ("Ontario", 4, Decimal("0.4")),
+        ("Rest of Canada", 0, Decimal("0")),  # every region is listed, zeros included
+        ("Remote for Canada", 0, Decimal("0")),
+        ("Outside Canada", 6, Decimal("0.6")),
+        ("Unknown", 0, Decimal("0")),
+    ]
+
+
+def test_shares_need_ten_postings_but_counts_are_always_shown(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_postings(db, acme, 3, 1, in_canada=True, in_ontario=True)
+    add_postings(db, acme, 6, 4)  # 9 in all: one short
+
+    rows = by_region(db)
+
+    assert [(region, count) for region, count, _ in rows][:1] == [("Ontario", 3)]
+    assert {share for _, _, share in rows} == {None}  # "not enough data"
+
+
+def test_the_shares_add_up_to_one_and_the_counts_to_every_posting(
+    db: psycopg.Connection,
+) -> None:
+    acme = add_board(db)
+    add_postings(db, acme, 7, 1, in_canada=True, in_ontario=True)
+    add_postings(db, acme, 5, 8, in_canada=True, remote=True)
+    add_postings(db, acme, 11, 13)
+    add_postings(db, acme, 2, 24, in_canada=None, in_ontario=None, remote=None)
+
+    rows = by_region(db)
+
+    assert sum(count for _, count, _ in rows) == 25
+    assert round(sum(share for _, _, share in rows), 12) == 1  # 7/25 + 5/25 + 11/25 + 2/25
+
+
+def test_every_category_the_base_view_produces_is_listed(db: psycopg.Connection) -> None:
+    # A region or workplace missing from the VALUES lists would drop its postings silently.
+    acme = add_board(db)
+    facts = [(True, True, False), (True, False, False), (True, False, True), (False,) * 3]
+    for number, (in_canada, in_ontario, remote) in enumerate(facts, start=1):
+        add_job(db, acme, number, in_canada=in_canada, in_ontario=in_ontario, remote=remote)
+    add_job(db, acme, 5, in_canada=None, in_ontario=None, remote=None)
+    for number, workplace in enumerate(["remote", "hybrid", "onsite", None], start=6):
+        add_job(db, acme, number, workplace_type=workplace)
+
+    for view, column in [("open_by_region", "region"), ("open_by_workplace", "workplace")]:
+        produced = db.execute(f"SELECT DISTINCT {column} FROM mart.open_jobs").fetchall()
+        listed = db.execute(f"SELECT {column} FROM mart.{view}").fetchall()
+        assert set(produced) <= set(listed)
+
+
+def test_postings_are_counted_per_workplace_type(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_postings(db, acme, 5, 1, workplace_type="remote")
+    add_postings(db, acme, 3, 6, workplace_type="unspecified")  # Lever's: not stated
+    add_postings(db, acme, 2, 9)
+
+    rows = db.execute(
+        "SELECT workplace, open_postings, share FROM mart.open_by_workplace ORDER BY sort_order"
+    ).fetchall()
+
+    assert rows == [
+        ("remote", 5, Decimal("0.5")),
+        ("hybrid", 0, Decimal("0")),
+        ("onsite", 0, Decimal("0")),
+        ("not stated", 5, Decimal("0.5")),
+    ]
 
 
 # Conventions.

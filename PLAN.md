@@ -222,15 +222,15 @@ Added only when a step needs them:
 | Who is hiring most? | Open postings by company, top 20 |
 | Where are the jobs? | Open postings in Ontario, in the rest of Canada, remote for Canada, and outside Canada (`in_canada`, `in_ontario`, `remote`) |
 | Remote or not? | Open postings by workplace type: remote, hybrid, onsite, not stated |
-| What's new? | Postings first seen in the last 7 days |
-| What's open for me? | Open postings that match my alert rules, and how many are new this week |
+| What's new? | Open postings first seen in the last 7 days, not counting each board's first load |
+| What's open for me? | Open postings that match my alert rules (those alerted, in `ops.alerts_sent`), and how many are new this week |
 
 Skills, salaries, seniority, role categories, trends and time-to-close are not built: they need extraction or history. They move to Stretch.
 
 **Metric rules** (written out in `docs/metrics.md`):
 - Shares are total numerator ÷ total denominator, never an average of per-group rates.
-- A number is shown only when it rests on at least 10 postings; smaller groups show "not enough data".
-- "New this week" means first_seen_at in the last 7 days.
+- A share is shown only when it rests on at least 10 postings; otherwise "not enough data". Counts are exact and always shown (decided 2026-12-17: hiding "3 new for me" would hide facts, not noise).
+- "New this week" means first seen in the last 7 days and later than the board's first load (decided 2026-12-17): a board's first load brings its whole backlog, which would otherwise count as new for a week, and RDS started on 2026-12-04.
 - Applicant counts aren't available from public job-board APIs, so they are not tracked.
 
 ---
