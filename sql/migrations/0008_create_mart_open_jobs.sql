@@ -1,0 +1,77 @@
+-- The dashboard's layer (Step 8, PLAN.md §3 and §4.1). The mart schema holds views only: they
+-- store nothing and are computed from core.* each time they are read, so they can never be out
+-- of date and need no loader. The API reads mart.* and never core.* directly, so the tables can
+-- change without breaking it, as long as the views are updated with them.
+CREATE SCHEMA IF NOT EXISTS mart;
+
+COMMENT ON SCHEMA mart IS
+    'Views for the dashboard (Step 8): computed from core.* when read; the API reads only these.';
+
+-- One row per open posting, with the fields the dashboard shows and the categories it counts.
+--
+-- region sorts every posting into exactly one of five buckets, so the buckets add up to all
+-- open postings and none is dropped or counted twice (CLAUDE.md rule 8). The CASE branches are
+-- tried in order, so their order is the priority:
+--   1. Unknown:           the location facts are NULL (not loaded since migration 0003);
+--   2. Outside Canada:    not in Canada. A posting whose text names an Ontario place but isn't
+--                         in Canada (Staten Island's "Richmond Hill Rd") lands here;
+--   3. Ontario:           in Canada and names an Ontario place, remote or not;
+--   4. Remote for Canada: in Canada, remote, and names no Ontario place;
+--   5. Rest of Canada:    everything left: in Canada, not remote, outside Ontario.
+CREATE VIEW mart.open_jobs AS
+SELECT
+    j.job_id,
+    j.title,
+    COALESCE(j.company_name, c.name) AS company,
+    j.location,
+    j.url,
+    c.source,
+    j.posted_at,
+    j.first_seen_at,
+    j.in_canada,
+    j.in_ontario,
+    j.remote,
+    CASE
+        WHEN j.workplace_type IN ('remote', 'hybrid', 'onsite') THEN j.workplace_type
+        ELSE 'not stated'
+    END AS workplace,
+    CASE
+        WHEN j.in_canada IS NULL THEN 'Unknown'
+        WHEN NOT j.in_canada THEN 'Outside Canada'
+        WHEN j.in_ontario THEN 'Ontario'
+        WHEN j.remote THEN 'Remote for Canada'
+        ELSE 'Rest of Canada'
+    END AS region
+FROM core.jobs AS j
+JOIN core.companies AS c USING (company_id)
+WHERE j.status = 'open';
+
+COMMENT ON VIEW mart.open_jobs IS
+    'One row per open posting (core.jobs status open), with its employer and the categories '
+    'the dashboard filters and counts by.';
+COMMENT ON COLUMN mart.open_jobs.job_id IS 'The posting (core.jobs.job_id).';
+COMMENT ON COLUMN mart.open_jobs.title IS 'The posting''s title, as its ATS writes it.';
+COMMENT ON COLUMN mart.open_jobs.company IS
+    'The employer: core.jobs.company_name on boards that hold many employers (simplify), '
+    'else the board''s company name.';
+COMMENT ON COLUMN mart.open_jobs.location IS
+    'Every location the posting names, joined with "; ". May be NULL.';
+COMMENT ON COLUMN mart.open_jobs.url IS
+    'The original posting. The dashboard links here instead of showing the description '
+    '(CLAUDE.md rule 6).';
+COMMENT ON COLUMN mart.open_jobs.source IS 'Where it came from: greenhouse, lever, ashby or simplify.';
+COMMENT ON COLUMN mart.open_jobs.posted_at IS 'The ATS''s own date (Ashby: when last published).';
+COMMENT ON COLUMN mart.open_jobs.first_seen_at IS 'Fetch time of the first run that saw it.';
+COMMENT ON COLUMN mart.open_jobs.in_canada IS
+    'In Canada, or remote and open to people in Canada (core.jobs.in_canada).';
+COMMENT ON COLUMN mart.open_jobs.in_ontario IS
+    'Names a place in Ontario (core.jobs.in_ontario). Can be true outside Canada, such as an '
+    'American street named after an Ontario town; region handles that.';
+COMMENT ON COLUMN mart.open_jobs.remote IS
+    'Remote, by the ATS''s workplace type, else the location text (core.jobs.remote).';
+COMMENT ON COLUMN mart.open_jobs.workplace IS
+    'remote, hybrid or onsite as the ATS states it; "not stated" when it says nothing (all of '
+    'Greenhouse and simplify) or something else (Lever''s "unspecified").';
+COMMENT ON COLUMN mart.open_jobs.region IS
+    'Exactly one of: Ontario, Rest of Canada, Remote for Canada, Outside Canada, Unknown (no '
+    'location facts yet). The five add up to all open postings.';
