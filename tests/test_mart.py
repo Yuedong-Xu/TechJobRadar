@@ -147,6 +147,40 @@ def test_the_regions_add_up_to_every_open_posting(db: psycopg.Connection) -> Non
     assert len(by_region) == 5
 
 
+# mart.open_jobs: level, read from the title.
+
+
+@pytest.mark.parametrize(
+    ("title", "intern_coop", "new_grad"),
+    [
+        ("Data Engineering Intern", True, False),
+        ("SOFTWARE INTERN", True, False),  # any case
+        ("Software Engineer Co-op - Summer 2027", True, False),
+        ("Intern/Co-op - Site Engineering", True, False),  # punctuation is a word boundary
+        ("Summer Student - Risk Analytics", True, False),
+        ("Stagiaire en génie logiciel", True, False),
+        ("Internal Tools Engineer", False, False),  # "intern" inside a word
+        ("International Sales Manager", False, False),
+        ("Stage Crew Chief", False, False),  # "stage" is left out on purpose
+        ("Placement Specialist", False, False),
+        ("Software Engineer, New Grad", False, True),
+        ("Research Scientist - PhD New College Grad", False, True),
+        ("Graduate Software Engineer", False, True),
+        ("Entry-Level Data Analyst", False, True),
+        ("Jr. Developer", False, True),
+        ("Undergraduate Research Assistant Intern", True, False),  # not "graduate"
+        ("Campus Security Officer", False, False),
+        ("Senior Data Engineer", False, False),
+    ],
+)
+def test_the_level_is_read_from_whole_words_in_the_title(
+    db: psycopg.Connection, title: str, intern_coop: bool, new_grad: bool
+) -> None:
+    add_job(db, add_board(db), 1, title=title)
+
+    assert open_jobs(db, "is_intern_coop", "is_new_grad") == [(intern_coop, new_grad)]
+
+
 # Conventions.
 
 

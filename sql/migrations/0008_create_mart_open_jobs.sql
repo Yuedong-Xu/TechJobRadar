@@ -41,7 +41,18 @@ SELECT
         WHEN j.in_ontario THEN 'Ontario'
         WHEN j.remote THEN 'Remote for Canada'
         ELSE 'Rest of Canada'
-    END AS region
+    END AS region,
+    -- Level, read from the title. ~* is a case-insensitive regular expression. (?<!\w) and
+    -- (?!\w) say "no letter or digit right before / after", so each phrase matches only as a
+    -- whole word, the rule alerts use (techjobradar/alerts/rules.py): "intern" finds "Data
+    -- Intern" but not "Internal Tools" or "International", and "graduate" doesn't find
+    -- "Undergraduate". The phrases were checked against the open titles on 2026-12-17:
+    -- "stage", "placement", "campus" and "apprentice" were left out, being mostly other things
+    -- ("Stage Crew Chief", "Placement Specialist", "Campus Security", UK apprenticeships).
+    j.title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+        AS is_intern_coop,
+    j.title ~* '(?<!\w)(?:new grad|new grads|college grad|college grads|university grad|graduate|graduates|entry level|entry-level|early career|early talent|junior|jr)(?!\w)'
+        AS is_new_grad
 FROM core.jobs AS j
 JOIN core.companies AS c USING (company_id)
 WHERE j.status = 'open';
@@ -75,3 +86,10 @@ COMMENT ON COLUMN mart.open_jobs.workplace IS
 COMMENT ON COLUMN mart.open_jobs.region IS
     'Exactly one of: Ontario, Rest of Canada, Remote for Canada, Outside Canada, Unknown (no '
     'location facts yet). The five add up to all open postings.';
+COMMENT ON COLUMN mart.open_jobs.is_intern_coop IS
+    'The title names an internship or co-op as a whole word: intern(s), internship(s), co-op, '
+    'coop, co op, student, stagiaire (French). Any case.';
+COMMENT ON COLUMN mart.open_jobs.is_new_grad IS
+    'The title names an entry-level role as a whole word: new grad(s), college or university '
+    'grad, graduate(s), entry level, early career, early talent, junior, jr. Any case. A '
+    'posting can be both this and is_intern_coop.';
