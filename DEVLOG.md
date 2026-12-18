@@ -10,6 +10,31 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-18: Discovery dropped six approved boards when SimplifyJobs removed their companies
+
+- **Symptom:** the Health page showed five boards as stale, and a sixth an hour later: Charles River Associates (CRA), Versapay, Very Good Security, Socure, SQA Services and Locus Robotics.
+  - None had been fetched since the 18:00 UTC run. The fetch went from 412 boards at 18:00 to 452 at 19:00: 46 added, 6 gone.
+  - When they were approved (2026-11-30), Versapay had 12 postings in Canada, Very Good Security 7 and CRA 9. New postings on them would no longer reach my phone.
+- **Cause:**
+  - `make discover` wrote `config/watchlist.auto.yaml` from the seeds of that run alone. All six boards were found on 2026-11-30 through links in the SimplifyJobs lists.
+  - SimplifyJobs has since removed those companies' entries, open and closed alike. So Step 10's discovery run (2026-12-18 17:35 UTC) had no seed for them and left them out of the file without a word.
+  - The upload before the 19:00 UTC run then took them off the hourly fetch. Their 268 postings stayed open, since a board that isn't fetched closes nothing.
+  - Reading the code turned up a second way to lose a board. A probe that failed (a 5xx, or an ATS resting after a 429) found no board, so the board fell out of the file for that run too. 369 of the 415 approved boards were last probed on 2026-11-30, so all of them come due on the first run after 2026-12-30.
+- **Fix:**
+  - The auto watchlist is read back as the lowest-priority seed source, so an approved board is judged again on every run and stays while it passes the rules. It leaves only in three cases: a complete probe finds no postings in Canada or no board, it is ignored, or it moves to `config/watchlist.yaml`.
+  - A probe in which a request failed no longer replaces the seed's last complete probe (`load_last_complete`), so a failed check changes no verdict. The seed is still listed under `check_again`, and the run still exits with 1.
+  - The six boards had already left the file, so the new source couldn't see them. Their six lines were put back from a copy of the file made before Step 10's run, and `make discover` judged them again from their probes of 2026-11-30, with no new request. All six pass, so 422 boards are approved by rule (the 422nd is FLO EV Charging, newly found).
+- **How it was found:**
+  - The post-deploy check of the change that loads every system we don't fetch from the SimplifyJobs lists. Health's counts went from `stale: 0` to `stale: 5`.
+  - The stale boards were last fetched at 18:03–18:07 UTC, before that deploy, so the deploy wasn't the cause.
+  - Three comparisons found the cause: the fetch logs' board count per run, the auto watchlist before and after Step 10's discovery, and the cached lists, from which the six companies were gone.
+- **AI-written code involved?** Yes.
+  - Claude Code wrote the code that writes the auto watchlist (commit 691c7f8, 2026-11-29), assuming seed sources only grow. No test covered a seed that disappears.
+  - Each run's candidates file listed only what was found, so nothing pointed at the boards that were no longer there.
+  - The lesson: a file rebuilt from its inputs forgets whatever leaves them, so a decision meant to last, such as an approval, has to be one of the inputs.
+
+---
+
 ## 2026-12-18: Workable's 429s were retried at once, because they said "Retry-After: 0"
 
 - **Symptom:** the first `make discover` with Workable printed `Retrying https://apply.workable.com/... in 0.0 s after HTTP 429` three times per request, and from the 19th seed on, every Workable probe failed with HTTP 429. One request by hand a minute later still got 429.
