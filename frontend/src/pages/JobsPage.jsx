@@ -14,6 +14,7 @@ import { useApi } from '../useApi.js'
 const FLAGS = [
   { key: 'canada', label: 'Canada' },
   { key: 'ontario', label: 'Ontario' },
+  { key: 'gta', label: 'GTA' },
   { key: 'remote', label: 'Remote' },
   { key: 'new', label: 'New this week' },
   { key: 'for_me', label: 'For me' },
@@ -29,6 +30,7 @@ function readFilters(params) {
   return {
     canada: params.get('canada') !== '0', // on by default
     ontario: params.get('ontario') === '1',
+    gta: params.get('gta') === '1',
     remote: params.get('remote') === '1',
     new: params.get('new') === '1',
     for_me: params.get('for_me') === '1',

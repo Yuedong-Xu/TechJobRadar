@@ -6,7 +6,7 @@
 //   don't need one.)
 import { useEffect, useState } from 'react'
 
-export const PAGES = ['jobs', 'market', 'health']
+export const PAGES = ['jobs', 'interns', 'market', 'health']
 
 /** Read the hash: {page: 'jobs', params: URLSearchParams}. An unknown page means 'jobs'. */
 export function readHash(hash = window.location.hash) {
