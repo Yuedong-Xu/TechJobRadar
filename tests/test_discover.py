@@ -1,8 +1,9 @@
 """Prove the pieces of `make discover`: the candidates file, and whole runs end to end."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 import respx
 import yaml
@@ -12,6 +13,7 @@ from techjobradar.config import AutoApproveRules, Problem, Seed, load_watchlist
 from techjobradar.connectors import CONNECTORS
 from techjobradar.discovery.approval import judge
 from techjobradar.discovery.probe import Board, SeedReport, Throttle
+from techjobradar.discovery.progress import PROBED_NAME, RECHECK_AFTER_DAYS, save_probed
 from techjobradar.discovery.report import candidates_text
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -238,6 +240,125 @@ def test_a_second_run_probes_nothing_again_and_writes_the_same_watchlist(
     assert [route.call_count for route in board_routes] == calls  # no board probed again
     assert (tmp_path / "watchlist.auto.yaml").read_text(encoding="utf-8") == first_watchlist
     assert "probed in the last 30 days: 4; to probe now: 0" in capsys.readouterr().out
+
+
+DELTA_URL = CONNECTORS["ashby"].list_url("delta")
+
+
+def track_delta(tmp_path: Path) -> None:
+    """Put Delta in the auto watchlist, as an earlier run approved it. No source names it now,
+    as when SimplifyJobs removes a company's postings from its list."""
+    (tmp_path / "watchlist.auto.yaml").write_text(
+        "companies:\n  - {name: Delta, source: ashby, token: delta}\n", encoding="utf-8"
+    )
+
+
+def candidates_of(tmp_path: Path) -> str:
+    """Return the text of the one candidates file the run wrote."""
+    [candidates] = (tmp_path / "out").glob("candidates-*.yaml")
+    return candidates.read_text(encoding="utf-8")
+
+
+def tracked(tmp_path: Path) -> list[str]:
+    """Return the names in the auto watchlist the run wrote."""
+    boards, problems = load_watchlist(tmp_path / "watchlist.auto.yaml")
+    assert problems == []
+    return [board.name for board in boards]
+
+
+def test_a_tracked_board_that_no_source_names_stays_tracked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    small_world(tmp_path, respx_mock)
+    track_delta(tmp_path)
+    respx_mock.get(DELTA_URL).respond(200, json=CANADIAN_ASHBY)  # it still passes the rules
+
+    exit_code = discover(tmp_path)
+
+    assert exit_code == 0
+    assert tracked(tmp_path) == ["Beta", "Delta"]
+    # It is listed under its own group, so a reader sees which boards no other source names.
+    assert "  # watchlist-auto\n  - {name: Delta, source: ashby, token: delta}" in candidates_of(
+        tmp_path
+    )
+    printed = capsys.readouterr().out
+    assert "watchlist.auto.yaml: 1 boards tracked by rule" in printed
+    assert "after merging: 5 to probe; 1 merged as duplicates; 1 already watched" in printed
+
+
+@pytest.mark.parametrize(
+    ("response", "ignored", "section"),
+    [
+        (
+            httpx.Response(200, content=(FIXTURES / "ashby/job_board.json").read_bytes()),
+            "[]",
+            "no_canada_jobs",
+        ),
+        (httpx.Response(404), "[]", "not_found"),
+        (
+            httpx.Response(200, json=CANADIAN_ASHBY),
+            "[{name: Delta, source: ashby, token: delta, reason: a test}]",
+            "ignored",
+        ),
+    ],
+    ids=["no jobs in Canada any more", "board gone", "on the ignore list"],
+)
+def test_a_tracked_board_leaves_when_a_complete_check_says_so(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+    response: httpx.Response,
+    ignored: str,
+    section: str,
+) -> None:
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    small_world(tmp_path, respx_mock)
+    write_settings(tmp_path, ignored=ignored)
+    track_delta(tmp_path)
+    respx_mock.get(DELTA_URL).mock(return_value=response)
+
+    exit_code = discover(tmp_path)
+
+    assert exit_code == 0
+    assert tracked(tmp_path) == ["Beta"]
+    data = yaml.safe_load(candidates_of(tmp_path))
+    assert "Delta" in [item["name"] for item in data[section]]
+
+
+def test_a_failed_check_keeps_a_tracked_board(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    small_world(tmp_path, respx_mock)
+    track_delta(tmp_path)
+    # Delta's last probe found a job in Canada, too long ago to reuse: it is checked again,
+    # and the check fails.
+    approved = SeedReport(
+        Seed.model_validate(
+            {"group": "test-list", "name": "Delta", "careers_url": "https://jobs.ashbyhq.com/delta"}
+        ),
+        boards=[board("ashby", "delta")],
+        tried=["ashby/delta"],
+    )
+    long_ago = datetime.now(UTC) - timedelta(days=RECHECK_AFTER_DAYS + 1)
+    save_probed(tmp_path / "out" / PROBED_NAME, "board:ashby:delta", approved, probed_at=long_ago)
+    respx_mock.get(DELTA_URL).respond(500)
+
+    exit_code = discover(tmp_path)
+
+    assert exit_code == 1  # the failure still shows
+    assert tracked(tmp_path) == ["Beta", "Delta"]
+    data = yaml.safe_load(candidates_of(tmp_path))
+    assert {"name": "Delta", "source": "ashby", "token": "delta"} in data["auto_approved"]
+    assert [item["name"] for item in data["check_again"]] == ["Delta"]
+    assert "until then each keeps its last complete check" in capsys.readouterr().out
 
 
 def test_a_list_that_cant_be_downloaded_is_reported_and_the_run_goes_on(

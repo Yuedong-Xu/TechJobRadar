@@ -1,9 +1,11 @@
 """Gather discovery's seeds from every source, merge them, and put them in probing order.
 
 Sources, highest priority first (PLAN §1.1): config/seeds.yaml, config/seed_links.txt, the
-SimplifyJobs lists and yc-oss. When several sources name the same board, or the same company
-for name-only seeds, it is probed once, under the name and group of the highest source.
-Boards already in the watchlist are not probed again.
+SimplifyJobs lists, yc-oss, and last the boards approved by rule already
+(config/watchlist.auto.yaml), so that each stays tracked while it passes the rules, even once
+no other source names it. When several sources name the same board, or the same company for
+name-only seeds, it is probed once, under the name and group of the highest source. Boards
+already in the watchlist are not probed again.
 """
 
 import dataclasses
@@ -16,16 +18,19 @@ from pathlib import Path
 import httpx
 
 from techjobradar.config import (
+    AUTO_WATCHLIST_NAME,
     DISCOVERY_FILE,
     SEED_LINKS_FILE,
     SEEDS_FILE,
+    WATCHLIST_FILE,
     Problem,
     Seed,
     load_seeds,
     load_simplify_lists,
+    load_watchlist,
     load_yc_oss,
 )
-from techjobradar.discovery.links import parse_board_link
+from techjobradar.discovery.links import BOARD_URLS, board_url, parse_board_link
 from techjobradar.discovery.seed_lists import (
     LISTS_DIR,
     ListDownload,
@@ -38,6 +43,9 @@ from techjobradar.discovery.seed_lists import (
 
 SEEDS_SOURCE = "seeds.yaml"
 LINKS_SOURCE = "seed_links.txt"
+AUTO_SOURCE = AUTO_WATCHLIST_NAME  # the boards approved by rule already
+AUTO_GROUP = "watchlist-auto"  # the group of a board that only this source names
+AUTO_WATCHLIST_FILE = WATCHLIST_FILE.with_name(AUTO_WATCHLIST_NAME)
 
 
 @dataclass(frozen=True)
@@ -57,9 +65,11 @@ def gather_seeds(
     seed_links_path: Path = SEED_LINKS_FILE,
     discovery_path: Path = DISCOVERY_FILE,
     lists_dir: Path = LISTS_DIR,
+    auto_watchlist_path: Path = AUTO_WATCHLIST_FILE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Gathered:
-    """Read your two seed files and download the lists, in priority order."""
+    """Read your two seed files, download the lists, then read the boards approved by rule
+    already, in priority order."""
     sourced: list[tuple[str, Seed]] = []
     problems: list[Problem] = []
     summary: list[str] = []
@@ -107,8 +117,32 @@ def gather_seeds(
             f" of {len(download.listings)}"
         )
 
+    # Last, the boards approved by rule already: each is judged again on every run, so it stays
+    # tracked while it passes the rules, even once no source above names it. SimplifyJobs
+    # removes companies from its lists, and six approved boards dropped silently that way
+    # (DEVLOG 2026-12-18).
+    if auto_watchlist_path.exists():
+        tracked = _tracked_seeds(auto_watchlist_path)
+        sourced += [(AUTO_SOURCE, seed) for seed in tracked]
+        summary.append(f"{AUTO_SOURCE}: {len(tracked)} boards tracked by rule")
+    else:
+        summary.append(f"{AUTO_SOURCE}: no such file, so no boards tracked by rule yet")
+
     lists_ok = all(d.status in ("downloaded", "unchanged") for d in downloads)
     return Gathered(sourced, problems, summary, lists_ok)
+
+
+def _tracked_seeds(path: Path) -> list[Seed]:
+    """Return a seed for each board in the auto watchlist, linking to the board itself.
+
+    The link gives the seed the board's key, so the board's earlier probes are reused.
+    """
+    boards, _ = load_watchlist(path)  # `make fetch` reports the file's own problems
+    return [
+        Seed(group=AUTO_GROUP, name=board.name, careers_url=board_url(board.source, board.token))
+        for board in boards
+        if board.source in BOARD_URLS  # discovery approves boards on the ATSs only
+    ]
 
 
 @dataclass

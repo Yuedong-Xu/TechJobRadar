@@ -78,10 +78,11 @@ aws logs tail /aws/lambda/techjobradar-<name> --since 1h --filter-pattern '"Need
 **Fix:**
 - A board `not_found` for several hours: the company moved ATS or renamed its board.
   - In `config/watchlist.yaml` (chosen by hand): remove or fix the entry.
-  - In `config/watchlist.auto.yaml` (written by discovery): remove the entry, **and** its
-    line in `data/discovery/probed.jsonl` (`"key": "board:<source>:<token>"`). discovery
-    reuses a probe for 30 days, so without that it writes the board back on the next
-    `make discover`; with it, the board is probed again, and a 404 isn't approved.
+  - In `config/watchlist.auto.yaml` (written by discovery): don't edit that file. Delete the
+    board's lines in `data/discovery/probed.jsonl` (`"key": "board:<source>:<token>"`) and
+    run `make discover`. Discovery reuses a probe for 30 days, and it reads the auto
+    watchlist back as a seed source; without its probes, the board is probed again, the 404
+    isn't approved, and the board leaves the file.
   - Then `make upload-config`. The next hourly fetch skips it.
   - Its postings stay open in the database: no run sees them any more, so none is ever
     missed. Example: Hankook Tire America, 404 from 2026-12-06, removed on 2026-12-08.
@@ -177,7 +178,11 @@ before the next load changes the data.
 **A board shows "stale" or stays "unknown" on the Health page:** it is no longer fetched,
 usually because it left the watchlist. Its postings stay open (a board that isn't fetched
 closes nothing). A board removed before migration 0007 never got a status, so it shows
-"unknown" rather than "stale" (Hankook Tire America, removed 2026-12-09).
+"unknown" rather than "stale" (Hankook Tire America, removed 2026-12-09). Discovery takes a
+board out of `config/watchlist.auto.yaml` only when a complete probe finds no postings in
+Canada or no board, when it is put on `ignored_boards`, or when it moves to
+`config/watchlist.yaml`; the candidates file of that `make discover` shows which. Before
+2026-12-18 a board also left when its company disappeared from every seed source (DEVLOG).
 
 **Publish a change:** `make deploy` for the API (with the other functions), `make deploy-web`
 for the page.

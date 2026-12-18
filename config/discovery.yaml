@@ -5,8 +5,10 @@
 # This file holds no personal data, so it is committed. Change the settings here, not in code.
 
 # `make discover` probes every candidate board. A board that passes every rule below is
-# tracked automatically: discovery adds it to config/watchlist.auto.yaml. Every other board
-# waits in the discovery report for your review; nothing is rejected automatically.
+# tracked automatically: discovery adds it to config/watchlist.auto.yaml, and keeps it there
+# while it passes them, even once no list names it any more. A failed check changes nothing.
+# Every other board waits in the discovery report for your review; nothing is rejected
+# automatically.
 auto_approve:
   # The minimum number of postings in Canada the board must have, counting remote roles
   # that are open to Canada. Must be 1 or more.

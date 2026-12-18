@@ -11,7 +11,7 @@ there are hundreds of them. It is also a project to learn data engineering on AW
 
 As of 2026-12-18:
 
-- **450 job boards** tracked, found by a discovery job over 2,324 seed companies
+- **457 job boards** tracked, found by a discovery job over 2,331 seed companies
   (`docs/sources.md`), plus the two SimplifyJobs lists; about **46,000 open postings**.
 - **Postings on systems it doesn't fetch**, through the SimplifyJobs lists (about 4,400 open):
   Workday (its terms forbid fetching its sites), SmartRecruiters, iCIMS, Oracle and 21

@@ -476,6 +476,19 @@ Montreal, Waterloo, Ottawa, Calgary and "Remote Canada". They found 126 boards; 
 were in neither the watchlist nor the SimplifyJobs lists. Search engines don't allow
 automated searching, so this stays a by-hand source.
 
+### Boards approved already (`config/watchlist.auto.yaml`)
+
+The boards discovery approved on earlier runs are seeds too, read last. Each is judged
+again on every run, so it stays tracked while it passes the rules, even after every other
+source stops naming it. Each seed links to its board, so the board's earlier probes are
+reused, and it is probed again every 30 days like any seed. A board that only this source
+names is listed under the group `watchlist-auto` in the candidates file.
+
+Added on 2026-12-18. SimplifyJobs removes companies from its lists, open and closed
+postings alike. Discovery used to write `watchlist.auto.yaml` from that run's seeds alone, so
+six approved boards left the watchlist without a word: CRA, Versapay, Very Good Security,
+Socure, SQA Services and Locus Robotics. Several had postings in Canada (DEVLOG).
+
 ### Looked at, not used
 
 - **Canada-only lists on GitHub** (for example `Francklin9999/canada-internship`,
@@ -488,6 +501,8 @@ automated searching, so this stays a by-hand source.
 
 - **Every posting is a seed.** Take the board from every link, open or closed, and keep each
   (source, token) once.
+- **The lists aren't a full history.** A company can disappear from them, so an approved
+  board stays a seed through `watchlist.auto.yaml`.
 - **Download only when changed.** Keep the last `ETag` and send `If-None-Match`; a 304 means
   nothing to do.
 - **yc-oss seeds are name-only.** Filter them to Canada first, because each one costs several

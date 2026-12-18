@@ -59,6 +59,7 @@ from techjobradar.discovery.probe import NOT_TRIED, SeedReport, Throttle, probe_
 from techjobradar.discovery.progress import (
     PROBED_NAME,
     RECHECK_AFTER_DAYS,
+    load_last_complete,
     load_probed,
     save_probed,
 )
@@ -175,7 +176,8 @@ def run_discover(
     touches nothing real. The auto-approved boards go to watchlist.auto.yaml next to the
     watchlist. Each probe is saved as soon as it ends, so a stopped run can resume and later
     runs probe only new seeds. Returns 1 if any request failed or a list couldn't be
-    downloaded this time, so a scheduler can raise an alarm; the files are written either way.
+    downloaded this time, so a scheduler can raise an alarm; the files are written either way,
+    and a seed whose probe failed keeps its last complete probe, so no board is dropped for it.
     """
     # A mistake in the rules or the ignore list stops the run here, before any request.
     rules = load_discovery_rules(discovery_path)
@@ -184,6 +186,7 @@ def run_discover(
     started = datetime.now(UTC)
     lists_dir = out_dir / "lists"
     probed_path = out_dir / PROBED_NAME
+    auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
 
     with make_client() as client:
         gathered = gather_seeds(
@@ -192,6 +195,7 @@ def run_discover(
             seed_links_path=seed_links_path,
             discovery_path=discovery_path,
             lists_dir=lists_dir,
+            auto_watchlist_path=auto_path,
             sleep=sleep,
         )
         for problem in gathered.problems:
@@ -199,6 +203,7 @@ def run_discover(
         watched = _watched_boards(watchlist_path)
         merge = merge_seeds(gathered.sourced, watched)
         earlier = load_probed(probed_path, now=started)
+        last_complete = load_last_complete(probed_path)  # read before this run adds to it
         to_probe = [m for m in merge.to_probe if seed_key(m.seed) not in earlier]
         summary = [
             *gathered.summary,
@@ -216,11 +221,15 @@ def run_discover(
             save_probed(probed_path, key, new[key], probed_at=datetime.now(UTC))
             print(f"[{number:>{width}}/{len(to_probe)}] {describe(new[key])}", flush=True)
 
-    # Every seed's latest probe, under the name and group this run's merge gives it.
+    # Every seed's latest probe, under the name and group this run's merge gives it. A probe in
+    # which a request failed changes nothing: the seed keeps its last complete probe, with this
+    # run's errors, so its board keeps its verdict and the seed is listed under check_again.
     reports = []
     for merged in merge.to_probe:
         key = seed_key(merged.seed)
         report = new[key] if key in new else earlier[key]
+        if report.errors and key in last_complete:
+            report = dataclasses.replace(last_complete[key], errors=report.errors)
         reports.append(dataclasses.replace(report, seed=merged.seed))
     candidates = judge(reports, rules, watched, ignored)
 
@@ -228,7 +237,6 @@ def run_discover(
     path = out_dir / f"candidates-{started:%Y%m%dT%H%M%SZ}.yaml"
     text = candidates_text(reports, candidates, gathered.problems, started=started, sources=summary)
     path.write_text(text, encoding="utf-8")
-    auto_path = watchlist_path.with_name(AUTO_WATCHLIST_NAME)
     _write_in_one_step(auto_path, auto_watchlist_text(candidates))
 
     verdicts = Counter(candidate.verdict for candidate in candidates)
@@ -239,6 +247,8 @@ def run_discover(
         f" Canada, {verdicts['already_watched']} already watched, {verdicts['ignored']} ignored."
         f" Seeds not fully checked: {unchecked}."
     )
+    if unchecked:
+        print("They are probed again next run; until then each keeps its last complete check.")
     if not gathered.lists_ok:
         print("A list couldn't be downloaded this time; see Seeds above.")
     print(f"Wrote {os.path.relpath(auto_path)}. Boards to review: see {os.path.relpath(path)}.")

@@ -36,8 +36,10 @@ HEADER = """\
 
 AUTO_HEADER = """\
 # Boards that passed the auto-approval rules in config/discovery.yaml, written by
-# `make discover`. Don't edit this file: every run writes it again from scratch. To track
-# another board, add it to config/watchlist.yaml. `make fetch` reads both files.
+# `make discover`. Don't edit this file: every run reads it back and writes it again, keeping
+# each board while it still passes the rules, even once no seed source names it. To track
+# another board, add it to config/watchlist.yaml; to stop tracking one, add it to
+# ignored_boards in config/discovery.yaml. `make fetch` reads both watchlists.
 """
 
 # The candidates file's board sections, in this order.

@@ -5,7 +5,12 @@ from pathlib import Path
 
 from techjobradar.config import Seed
 from techjobradar.discovery.probe import Board, SeedReport, guessed_ats
-from techjobradar.discovery.progress import RECHECK_AFTER_DAYS, load_probed, save_probed
+from techjobradar.discovery.progress import (
+    RECHECK_AFTER_DAYS,
+    load_last_complete,
+    load_probed,
+    save_probed,
+)
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 
@@ -123,3 +128,22 @@ def test_a_line_cut_short_by_a_stopped_run_is_skipped(tmp_path: Path) -> None:
 
 def test_without_a_history_nothing_is_reused(tmp_path: Path) -> None:
     assert load_probed(tmp_path / "probed.jsonl", now=NOW) == {}
+    assert load_last_complete(tmp_path / "probed.jsonl") == {}
+
+
+def test_a_failed_probe_leaves_the_last_complete_one_standing(tmp_path: Path) -> None:
+    path = tmp_path / "probed.jsonl"
+    failed = SeedReport(FOUND.seed, tried=["ashby/beta"], errors=["ashby/beta: HTTP 500"])
+    older = SeedReport(FOUND.seed, tried=["ashby/beta"])  # it found no board back then
+    never_complete = SeedReport(Seed(group="g", name="Flaky"), errors=["lever/flaky: HTTP 500"])
+
+    # Beta: complete a year ago, complete again 40 days ago (too old to reuse), failed today.
+    save_probed(path, "board:ashby:beta", older, probed_at=NOW - timedelta(days=365))
+    save_probed(path, "board:ashby:beta", FOUND, probed_at=NOW - timedelta(days=40))
+    save_probed(path, "board:ashby:beta", failed, probed_at=NOW)
+    save_probed(path, "name:flaky", never_complete, probed_at=NOW)
+
+    # Both seeds are probed again, but until then Beta's latest complete probe stands, however
+    # old it is; Flaky never had a complete probe, so it has nothing to fall back on.
+    assert load_probed(path, now=NOW) == {}
+    assert load_last_complete(path) == {"board:ashby:beta": FOUND}
