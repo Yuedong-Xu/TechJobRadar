@@ -440,3 +440,27 @@ def test_an_internships_term_and_length_are_stored(db: psycopg.Connection) -> No
         "SELECT source_job_id, start_term, duration_months FROM core.jobs ORDER BY job_id"
     ).fetchall()
     assert rows == [("1", "Summer 2027", 8), ("2", None, None)]  # only internships are read
+
+
+def test_a_pay_range_is_stored_in_whole_units(db: psycopg.Connection) -> None:
+    paid = {
+        **job(1, "Data Engineering Intern"),
+        "pay_input_ranges": [
+            {"min_cents": 2400, "max_cents": 2800, "currency_type": "CAD", "title": "Hourly"}
+        ],
+    }
+
+    load_envelope(db, envelope([paid, job(2)]))
+
+    rows = db.execute(
+        "SELECT source_job_id, pay_low, pay_high, pay_currency, pay_period"
+        " FROM core.jobs ORDER BY job_id"
+    ).fetchall()
+    assert rows == [("1", 24, 28, "CAD", "hour"), ("2", None, None, None, None)]
+
+
+def test_the_database_refuses_half_a_pay_range(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1)]))
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute("UPDATE core.jobs SET pay_low = 24")  # no high, currency or period

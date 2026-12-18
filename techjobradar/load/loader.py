@@ -43,13 +43,15 @@ UPSERT_JOB = """
     INSERT INTO core.jobs (
         company_id, source_job_id, title, location, department, employment_type,
         workplace_type, url, posted_at, in_canada, in_ontario, remote, in_gta, company_name,
-        start_term, duration_months, status, first_seen_at, last_seen_at
+        start_term, duration_months, pay_low, pay_high, pay_currency, pay_period,
+        status, first_seen_at, last_seen_at
     )
     VALUES (
         %(company_id)s, %(source_job_id)s, %(title)s, %(location)s, %(department)s,
         %(employment_type)s, %(workplace_type)s, %(url)s, %(posted_at)s,
         %(in_canada)s, %(in_ontario)s, %(remote)s, %(in_gta)s, %(company_name)s,
         %(start_term)s, %(duration_months)s,
+        %(pay_low)s, %(pay_high)s, %(pay_currency)s, %(pay_period)s,
         'open', %(seen_at)s, %(seen_at)s
     )
     ON CONFLICT (company_id, source_job_id) DO UPDATE SET
@@ -66,6 +68,10 @@ UPSERT_JOB = """
         in_gta = EXCLUDED.in_gta,
         start_term = EXCLUDED.start_term,
         duration_months = EXCLUDED.duration_months,
+        pay_low = EXCLUDED.pay_low,
+        pay_high = EXCLUDED.pay_high,
+        pay_currency = EXCLUDED.pay_currency,
+        pay_period = EXCLUDED.pay_period,
         company_name = EXCLUDED.company_name,
         last_seen_at = EXCLUDED.last_seen_at,
         status = 'open',
@@ -280,6 +286,10 @@ def _row(company_id: int, posting: Posting, seen_at: datetime) -> dict[str, Any]
         "in_gta": posting.in_gta,
         "start_term": posting.start_term,
         "duration_months": posting.duration_months,
+        "pay_low": posting.pay.low if posting.pay else None,
+        "pay_high": posting.pay.high if posting.pay else None,
+        "pay_currency": posting.pay.currency if posting.pay else None,
+        "pay_period": posting.pay.period if posting.pay else None,
         "company_name": posting.company_name,
         "seen_at": seen_at,
     }

@@ -26,6 +26,7 @@ from techjobradar.normalize.location import (
     is_remote,
     job_place,
 )
+from techjobradar.normalize.pay import Pay, read_pay
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Posting:
     in_gta: bool = False  # names a place in the Greater Toronto Area (so also Ontario, Canada)
     start_term: str | None = None  # an internship's start, such as "Summer 2027"
     duration_months: int | None = None  # an internship's length: 4, 8, 12 or 16
+    pay: Pay | None = None  # the structured pay range, if the ATS gives one (normalize/pay.py)
     # The employer, only when one board holds many (simplify); else None, and the board's
     # company in core.companies is the employer.
     company_name: str | None = None
@@ -94,6 +96,7 @@ def read_posting(source: str, job: Any) -> Posting:
             else None
         ),
         duration_months=duration_months(title, description) if internship else None,
+        pay=read_pay(source, job),
     )
 
 
