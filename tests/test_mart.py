@@ -11,6 +11,8 @@ from typing import Any
 import psycopg
 import pytest
 
+from techjobradar.normalize.skills import CATEGORIES
+
 T0 = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
 
 
@@ -511,3 +513,254 @@ def test_every_mart_column_is_described(db: psycopg.Connection) -> None:
     ).fetchall()
 
     assert undescribed == []  # CLAUDE.md: every column described
+
+
+# mart.open_jobs: role, from the title (migration 0013).
+
+
+@pytest.mark.parametrize(
+    ("title", "role"),
+    [
+        ("Junior Software Developer Co-op Intern", "Software (general)"),
+        ("Full Stack Software Engineer Intern", "Full stack"),
+        ("Software Engineer Intern, Fullstack", "Full stack"),
+        ("Backend Software Engineer Intern", "Backend"),
+        ("Front-End Developer Intern", "Frontend"),
+        ("iOS Engineering Intern", "Mobile"),
+        (
+            "Data Engineering Intern - AI & Analytics",
+            "Data engineering",
+        ),  # before ML and "engineer"
+        ("Data Scientist Intern Co-op", "Data science"),
+        ("Machine Learning Software Engineer Co-op", "Machine learning & AI"),
+        ("Quantitative Equity Developer Intern", "Quant"),
+        ("Quantum and Chemistry Research Intern", "Business & other"),  # quantum isn't quant
+        ("Data Analyst Co-op Intern", "Data & business analysis"),
+        ("Analog/Mixed-Signal IC Design Co-Op/Intern", "Hardware & engineering"),  # not Design
+        ("Physical Design Engineer Intern", "Hardware & engineering"),
+        ("Stage automatisation industrielle | PLC et robot", "Hardware & engineering"),
+        ("Cloud Engineer Intern", "IT, cloud & security"),
+        ("May 2027 Desktop Support Co-op", "IT, cloud & security"),
+        ("Associate Product Manager Intern", "Product management"),
+        ("Graphic Design Intern", "Design"),
+        ("Intern - Sales Support", "Business & other"),
+    ],
+)
+def test_the_role_is_read_from_the_title(db: psycopg.Connection, title: str, role: str) -> None:
+    add_job(db, add_board(db), 1, title=title)
+
+    assert open_jobs(db, "role") == [(role,)]
+
+
+@pytest.mark.parametrize(
+    ("category", "role"),
+    [("Software", "Software (general)"), ("Quant", "Quant"),
+     ("Hardware", "Hardware & engineering"), ("Product", "Product management"),
+     ("AI/ML/Data", "Business & other")],  # its titles without a data word weren't data roles
+)  # fmt: skip
+def test_a_simplify_title_without_a_role_uses_its_category(
+    db: psycopg.Connection, category: str, role: str
+) -> None:
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, title="Summer 2027 Intern", department=category, company_name="TD")
+
+    assert open_jobs(db, "role") == [(role,)]
+
+
+def test_the_title_wins_over_simplifys_category(db: psycopg.Connection) -> None:
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, title="Data Analyst Intern", department="Software", company_name="TD")
+
+    assert open_jobs(db, "role") == [("Data & business analysis",)]
+
+
+# Intern views: GTA within Ontario within Canada (migration 0014).
+
+PLACES = {  # (in_canada, in_ontario, in_gta) of a posting in each place
+    "toronto": (True, True, True),
+    "ottawa": (True, True, False),
+    "vancouver": (True, False, False),
+    "seattle": (False, False, False),
+}
+
+
+def add_intern(
+    db: psycopg.Connection, company_id: int, number: int, place: str, **fields: Any
+) -> int:
+    """Add an open internship in one of PLACES; any core.jobs column can be overridden."""
+    in_canada, in_ontario, in_gta = PLACES[place]
+    fields.setdefault("title", "Software Engineer Intern")
+    return add_job(db, company_id, number, in_canada=in_canada, in_ontario=in_ontario,
+                   in_gta=in_gta, **fields)  # fmt: skip
+
+
+def by_area(db: psycopg.Connection, query: str) -> dict[str, Any]:
+    """Run a query returning (area, value) rows; return {area: value}."""
+    return dict(db.execute(query).fetchall())
+
+
+def test_the_areas_nest_and_only_open_internships_in_canada_count(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    for number, place in enumerate(["toronto", "ottawa", "vancouver", "seattle"], start=1):
+        add_intern(db, acme, number, place)
+    add_intern(db, acme, 5, "toronto", title="Software Engineer")  # not an internship
+    add_intern(db, acme, 6, "toronto", status="closed")
+
+    counts = by_area(db, "SELECT area, open_postings FROM mart.intern_summary")
+
+    assert counts == {"GTA": 1, "Ontario": 2, "Canada": 3}
+
+
+def test_every_role_is_listed_in_every_area(db: psycopg.Connection) -> None:
+    add_intern(db, add_board(db), 1, "toronto", title="Data Analyst Intern")
+
+    rows = db.execute(
+        "SELECT area, role, open_postings FROM mart.intern_by_role WHERE area = 'GTA'"
+        " ORDER BY sort_order"
+    ).fetchall()
+
+    assert len(rows) == 15 and sum(count for *_, count in rows) == 1
+    assert ("GTA", "Data & business analysis", 1) in rows
+    assert db.execute("SELECT count(*) FROM mart.intern_by_role").fetchone() == (45,)
+
+
+def test_terms_sort_by_calendar_and_shares_need_ten(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    terms = ["Fall 2027", "Winter 2027", "Summer 2027", None, "Winter 2027"]
+    for number, term in enumerate(terms, start=1):
+        add_intern(db, acme, number, "toronto", start_term=term)
+
+    rows = db.execute(
+        "SELECT term, open_postings, share FROM mart.intern_by_term WHERE area = 'GTA'"
+        " ORDER BY sort_order"
+    ).fetchall()
+
+    assert rows == [
+        ("Winter 2027", 2, None),
+        ("Summer 2027", 1, None),
+        ("Fall 2027", 1, None),
+        ("Not stated", 1, None),
+    ]  # fmt: skip  (5 postings: too few for shares)
+
+
+def test_lengths_include_not_stated(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    for number, months in enumerate([4, 4, 8, None] + [4] * 6, start=1):
+        add_intern(db, acme, number, "toronto", duration_months=months)
+
+    rows = db.execute(
+        "SELECT duration, open_postings, share FROM mart.intern_by_duration WHERE area = 'GTA'"
+        " ORDER BY sort_order"
+    ).fetchall()
+
+    assert rows == [
+        ("4 months", 8, Decimal("0.8")),
+        ("8 months", 1, Decimal("0.1")),
+        ("12 months", 0, Decimal("0")),
+        ("16 months", 0, Decimal("0")),
+        ("Not stated", 1, Decimal("0.1")),
+    ]
+
+
+def test_pay_is_hourly_cad_and_needs_ten_postings(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    hourly = [(20, 20, "CAD", "hour")] * 4 + [(24, 26, "CAD", "hour")] * 5
+    for number, (low, high, currency, period) in enumerate(hourly, start=1):
+        add_intern(db, acme, number, "toronto", pay_low=low, pay_high=high,
+                   pay_currency=currency, pay_period=period)  # fmt: skip
+    add_intern(
+        db, acme, 20, "toronto", pay_low=60, pay_high=60, pay_currency="USD", pay_period="hour"
+    )
+
+    nine = db.execute(
+        "SELECT postings, median_hourly_cad FROM mart.intern_pay WHERE area = 'GTA'"
+    ).fetchone()
+    assert nine == (9, None)  # the USD one is left out, and 9 is one short
+
+    # $41,600 a year is $20 an hour at 2,080 hours.
+    add_intern(
+        db,
+        acme,
+        21,
+        "toronto",
+        pay_low=41_600,
+        pay_high=41_600,
+        pay_currency="CAD",
+        pay_period="year",
+    )
+    ten = db.execute(
+        "SELECT postings, median_hourly_cad, p25_hourly_cad, p75_hourly_cad"
+        " FROM mart.intern_pay WHERE area = 'GTA'"
+    ).fetchone()
+    assert ten == (10, Decimal("22.50"), Decimal("20.00"), Decimal("25.00"))
+
+
+def test_a_skills_share_counts_only_postings_with_a_description(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    for number in range(1, 11):  # 10 described postings, 3 naming Python
+        add_intern(db, acme, number, "toronto", skills=["Python", "SQL"] if number <= 3 else [])
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_intern(db, simplify, 1, "toronto", company_name="TD")  # skills NULL: no description
+
+    rows = db.execute(
+        "SELECT skill, postings, described_postings, share FROM mart.intern_skills"
+        " WHERE area = 'GTA' ORDER BY skill"
+    ).fetchall()
+
+    assert rows == [("Python", 3, 10, Decimal("0.3")), ("SQL", 3, 10, Decimal("0.3"))]
+
+
+def test_employers_are_counted_per_area(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_intern(db, acme, 1, "toronto")
+    add_intern(db, acme, 2, "ottawa")
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_intern(db, simplify, 1, "toronto", company_name="TD")
+
+    rows = db.execute(
+        "SELECT area, company, open_postings FROM mart.intern_employers"
+        " ORDER BY area_order, company"
+    ).fetchall()
+
+    assert rows == [("GTA", "Acme", 1), ("GTA", "TD", 1), ("Ontario", "Acme", 2),
+                    ("Ontario", "TD", 1), ("Canada", "Acme", 2), ("Canada", "TD", 1)]  # fmt: skip
+
+
+# Skill categories (migration 0014).
+
+
+def test_the_python_and_sql_skill_categories_are_the_same(db: psycopg.Connection) -> None:
+    rows = dict(db.execute("SELECT skill, category FROM mart.skill_categories").fetchall())
+
+    assert rows == CATEGORIES  # techjobradar/normalize/skills.py
+
+
+def test_a_posting_counts_once_per_skill_category(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_intern(db, acme, 1, "toronto", skills=["Python", "Java", "AWS"])  # 2 languages, 1 cloud
+    add_intern(db, acme, 2, "toronto", skills=["React"])
+    for number in range(3, 11):
+        add_intern(db, acme, number, "toronto", skills=[])  # 10 described in all
+
+    rows = db.execute(
+        "SELECT category, postings, described_postings, share FROM mart.intern_skill_categories"
+        " WHERE area = 'GTA' AND postings > 0 ORDER BY category_order"
+    ).fetchall()
+
+    assert rows == [
+        ("Languages", 1, 10, Decimal("0.1")),  # once, though it names two languages
+        ("Frontend", 1, 10, Decimal("0.1")),
+        ("Cloud", 1, 10, Decimal("0.1")),
+    ]
+    every = db.execute("SELECT count(*) FROM mart.intern_skill_categories WHERE area = 'GTA'")
+    assert every.fetchone() == (12,)  # every category listed, zeros included
+
+
+def test_each_skill_shows_its_category(db: psycopg.Connection) -> None:
+    add_intern(db, add_board(db), 1, "toronto", skills=["React", "PostgreSQL"])
+
+    rows = db.execute(
+        "SELECT skill, category FROM mart.intern_skills WHERE area = 'GTA' ORDER BY skill"
+    ).fetchall()
+
+    assert rows == [("PostgreSQL", "Databases"), ("React", "Frontend")]

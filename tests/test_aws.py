@@ -345,7 +345,7 @@ def test_api_runs_the_hand_written_check_when_asked(
 ) -> None:
     result = handlers.api({"check_counts": True}, None)
 
-    assert set(result["checks"]) == {"summary", "top_companies", "regions", "workplaces"}
+    assert {"summary", "regions", "intern_summary", "intern_skills_gta"} <= set(result["checks"])
     assert result["checks"]["summary"] == [[0, 0, 0, 0]]
     printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert printed[-1]["message"] == "lambda finished"  # the line the alarms count

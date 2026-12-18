@@ -11,10 +11,12 @@ from techjobradar.normalize.location import (
     Place,
     is_canadian_country,
     is_in_canada,
+    is_in_gta,
     is_in_ontario,
     is_remote,
     job_place,
     mentions_canada,
+    mentions_gta,
     mentions_ontario,
 )
 
@@ -255,3 +257,63 @@ def test_is_in_ontario(place: Place, expected: bool) -> None:
 )
 def test_is_remote(place: Place, expected: bool) -> None:
     assert is_remote(place) is expected
+
+
+# The Greater Toronto Area (decided 2026-12-18): Toronto, Durham, York, Peel and Halton.
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Toronto, ON", True),
+        ("Remote Toronto, ON Canada | Remote United States", True),
+        ("CAN-ON-Mississauga", True),
+        ("Brampton", True),  # names that mean the GTA on their own
+        ("North York, M9M2Z7", True),
+        ("Oakville, ON", True),  # names that need Ontario or Canada beside them
+        ("Markham, Ontario, Canada", True),
+        ("Burlington, Canada", True),
+        ("Oakville", False),  # a head office Geotab lists on US jobs
+        ("Burlington, VT", False),
+        ("Aurora, IL", False),
+        ("51 D Richmond Hill Rd., Staten Island, NY", False),
+        ("Waterloo, ON", False),  # Ontario, but not near Toronto
+        ("Ottawa, ON", False),
+        ("Hamilton, ON", False),
+        ("Ontario", False),  # no city: can't tell
+    ],
+)
+def test_mentions_gta(text: str, expected: bool) -> None:
+    assert mentions_gta(text) is expected
+
+
+def test_ashby_reads_the_structured_city() -> None:
+    job = {
+        "location": "Canada",
+        "address": {"postalAddress": {"addressLocality": "Burlington", "addressRegion": "Ontario"}},
+    }
+
+    place = job_place("ashby", job)
+
+    assert place.localities == ("Burlington",)
+    assert is_in_gta(place)
+
+
+def test_a_structured_city_counts_only_in_ontario() -> None:
+    in_vermont = Place(
+        texts=("United States",),
+        countries=("US",),
+        remote=None,
+        regions=("VT",),
+        localities=("Burlington",),
+    )
+
+    assert not is_in_gta(in_vermont)
+
+
+@pytest.mark.parametrize("text", ["Vaughan, On", "2239, Sheppard Ave, west, North York, M9M2Z7"])
+def test_a_gta_place_is_in_ontario_and_canada(text: str) -> None:
+    # Both were missed as Canada before: a lower-case province code, and no Canada word.
+    place = Place(texts=(text,), countries=(), remote=None)
+
+    assert (is_in_gta(place), is_in_ontario(place), is_in_canada(place)) == (True, True, True)

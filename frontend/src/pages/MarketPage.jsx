@@ -1,7 +1,8 @@
 // The Market page: the simple counts of PLAN.md §4.1, each defined in docs/metrics.md.
 // Every number comes from GET /api/market, which reads the mart views; nothing is computed
 // here but bar widths, so the page always agrees with `make check-counts`.
-import { formatAgo, formatCount, formatShare, formatTime } from '../format.js'
+import { BarChart, StatTile } from '../components/charts.jsx'
+import { formatAgo, formatCount, formatTime } from '../format.js'
 import { makeHash } from '../route.js'
 import { useApi } from '../useApi.js'
 
@@ -57,55 +58,6 @@ export default function MarketPage({ params }) {
 
       <TopCompanies companies={data.top_companies} rank={rank} />
     </section>
-  )
-}
-
-/** One headline number. The whole tile links to the postings it counts. */
-function StatTile({ label, value, note, href }) {
-  return (
-    <a className="tile" href={href}>
-      <span className="tile-label">{label}</span>
-      <span className="tile-value">{formatCount(value)}</span>
-      {note && <span className="tile-note">{note}</span>}
-    </a>
-  )
-}
-
-/**
- * Horizontal bars, one per category, all one colour: the chart shows one quantity (open
- * postings), so colour carries nothing and the category is named next to its bar. Each bar
- * starts at zero and its length is its count over the largest count. The count and share are
- * written at the bar's end, and repeated in the hover title.
- */
-function BarChart({ title, note, rows }) {
-  const largest = Math.max(1, ...rows.map((row) => row.open_postings))
-  return (
-    <figure className="card chart">
-      <figcaption>
-        <h2>{title}</h2>
-        {note && <p className="muted small">{note}</p>}
-      </figcaption>
-      <ul className="bars">
-        {rows.map((row) => {
-          const summary = `${row.label}: ${formatCount(row.open_postings)} open postings, ${formatShare(row.share)} of all`
-          return (
-            <li key={row.label} className="bar-row" title={summary}>
-              <span className="bar-label">{row.label}</span>
-              <span className="bar-track" aria-hidden="true">
-                <span
-                  className="bar"
-                  style={{ width: `${(row.open_postings / largest) * 100}%` }}
-                />
-              </span>
-              <span className="bar-value">
-                {formatCount(row.open_postings)}
-                <span className="muted"> · {formatShare(row.share)}</span>
-              </span>
-            </li>
-          )
-        })}
-      </ul>
-    </figure>
   )
 }
 

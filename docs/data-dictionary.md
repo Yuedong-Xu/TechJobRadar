@@ -64,6 +64,13 @@ One row per posting, holding its latest fields.
 | `in_ontario` | boolean | yes | Names a place in Ontario |
 | `remote` | boolean | yes | Remote, by the ATS's workplace type, else the location text |
 | `company_name` | text | yes | The employer, when the board holds many (`simplify`); NULL when the board is the employer. Show `COALESCE(company_name, core.companies.name)` (migration 0006) |
+| `in_gta` | boolean | yes | Names a place in the Greater Toronto Area; such a posting is also `in_ontario` and `in_canada` (migration 0012) |
+| `start_term` | text | yes | An internship's start, "Summer 2027"; NULL: not stated, or not an internship (0012) |
+| `duration_months` | smallint | yes | An internship's length: 4, 8, 12 or 16 (0012) |
+| `pay_low`, `pay_high` | numeric(12,2) | yes | The structured pay range, in whole units of `pay_currency` per `pay_period` (0012) |
+| `pay_currency` | text | yes | ISO 4217: CAD, USD... |
+| `pay_period` | text | yes | `hour`, `week`, `month` or `year`. All four pay columns are set together or not at all (a check) |
+| `skills` | text[] | yes | Skills an internship's description names, from the dictionary; `{}`: none named; NULL: no description read (SimplifyJobs, or not an internship) (0012) |
 
 - Unique: `(company_id, source_job_id)`.
 - Check: `(status = 'closed') = (closed_at IS NOT NULL)`.
@@ -105,6 +112,13 @@ described in its migration (`\d+ mart.<view>` shows it), and every number in `do
 | `mart.open_by_region` | region (5, zeros included): open postings and share | Market, "Where are the jobs?" |
 | `mart.open_by_workplace` | workplace type (4, zeros included): open postings and share | Market, "Remote or not?" |
 | `mart.board_health` | tracked board: its latest fetch and one health label | Health |
+| `mart.intern_jobs` | open internship per area it is in (GTA, Ontario, Canada), with its hourly CAD pay | every intern view |
+| `mart.intern_summary` | area: open internships, new this week, and how many state each fact | Interns |
+| `mart.intern_by_role`, `mart.intern_by_term`, `mart.intern_by_duration` | area and category: open internships and share | Interns |
+| `mart.intern_employers` | area and employer: open internships | Interns, top 15 |
+| `mart.intern_pay` | area: hourly CAD pay median and quartiles, from 10 postings | Interns |
+| `mart.intern_skills`, `mart.intern_skill_categories` | area and skill (or category): postings naming it, and share of those with a description | Interns |
+| `mart.skill_categories`, `mart.intern_areas` | skill and its category; the three areas | lookups |
 
 ## Outside the database
 

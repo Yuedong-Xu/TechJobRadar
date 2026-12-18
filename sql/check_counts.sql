@@ -81,3 +81,55 @@ WHERE status = 'open'
   AND (workplace_type IS NULL OR workplace_type NOT IN ('remote', 'hybrid', 'onsite'))
 ) AS workplaces
 ORDER BY array_position(ARRAY['remote', 'hybrid', 'onsite', 'not stated'], workplace);
+
+-- The intern market (Step 9). An internship is an open posting whose title names one, the
+-- phrases of mart.open_jobs.is_intern_coop; the areas are written as three WHERE clauses,
+-- not the views' LATERAL rows.
+
+-- check: intern_summary
+SELECT area, open_postings FROM (
+    SELECT 'GTA' AS area, 1 AS area_order, count(*) AS open_postings FROM core.jobs
+    WHERE status = 'open' AND in_gta
+      AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+    UNION ALL
+    SELECT 'Ontario', 2, count(*) FROM core.jobs
+    WHERE status = 'open' AND in_canada AND in_ontario
+      AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+    UNION ALL
+    SELECT 'Canada', 3, count(*) FROM core.jobs
+    WHERE status = 'open' AND in_canada
+      AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+) AS areas
+ORDER BY area_order;
+
+-- check: intern_employers_gta
+SELECT COALESCE(j.company_name, c.name) AS company, count(*) AS open_postings
+FROM core.jobs AS j
+JOIN core.companies AS c USING (company_id)
+WHERE j.status = 'open' AND j.in_gta
+  AND j.title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+GROUP BY 1
+ORDER BY open_postings DESC, company
+LIMIT 15;
+
+-- check: intern_pay_ontario
+-- The hourly CAD figure of each paid internship in Ontario, from the range's middle; the median
+-- of these is the Market's Ontario median when there are 10 or more.
+SELECT count(*) AS postings,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY hourly)::numeric, 2) AS median
+FROM (
+    SELECT (pay_low + pay_high) / 2 / CASE pay_period
+               WHEN 'hour' THEN 1 WHEN 'week' THEN 40 WHEN 'month' THEN 2080 / 12.0
+               WHEN 'year' THEN 2080 END AS hourly
+    FROM core.jobs
+    WHERE status = 'open' AND in_canada AND in_ontario AND pay_currency = 'CAD'
+      AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+) AS paid;
+
+-- check: intern_skills_gta
+SELECT skill, count(*) AS postings
+FROM core.jobs, unnest(skills) AS skill
+WHERE status = 'open' AND in_gta
+  AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
+GROUP BY skill
+ORDER BY postings DESC, skill;

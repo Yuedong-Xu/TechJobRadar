@@ -5,18 +5,29 @@ and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUr
 This module is the one place that knows those names, so the loader can treat every source the
 same way. Values are only tidied (whitespace, one spelling for workplace types), never guessed.
 
-The exception is where a job is: in_canada, in_ontario and remote are judged by location.py
+The exception is where a job is: in_canada, in_ontario, in_gta and remote are judged by location.py
 from every location field of the raw job, including fields the location text leaves out,
 such as Greenhouse's offices. They have to be judged here, because the raw job isn't stored.
 """
 
+import html
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from techjobradar.normalize.fields import clean_text, dicts, get_path, strings
-from techjobradar.normalize.location import is_in_canada, is_in_ontario, is_remote, job_place
+from techjobradar.normalize.internship import duration_months, is_internship, start_term
+from techjobradar.normalize.location import (
+    is_in_canada,
+    is_in_gta,
+    is_in_ontario,
+    is_remote,
+    job_place,
+)
+from techjobradar.normalize.pay import Pay, read_pay
+from techjobradar.normalize.skills import find_skills
 
 
 @dataclass(frozen=True)
@@ -34,6 +45,13 @@ class Posting:
     in_canada: bool  # in Canada, or remote and open to people in Canada
     in_ontario: bool  # names a place in Ontario
     remote: bool  # remote, by the ATS's workplace type, else by the location text
+    in_gta: bool = False  # names a place in the Greater Toronto Area (so also Ontario, Canada)
+    start_term: str | None = None  # an internship's start, such as "Summer 2027"
+    duration_months: int | None = None  # an internship's length: 4, 8, 12 or 16
+    pay: Pay | None = None  # the structured pay range, if the ATS gives one (normalize/pay.py)
+    # The skills an internship's description names (normalize/skills.py): [] when it names
+    # none, None when there is no description to read (SimplifyJobs, or not an internship).
+    skills: list[str] | None = None
     # The employer, only when one board holds many (simplify); else None, and the board's
     # company in core.companies is the employer.
     company_name: str | None = None
@@ -59,6 +77,9 @@ def read_posting(source: str, job: Any) -> Posting:
     if title is None:
         raise InvalidPosting("no title")
     place = job_place(source, job)
+    internship = is_internship(title)
+    # The description is read only for internships, and never stored (CLAUDE.md rule 6).
+    description = description_text(source, job) if internship else ""
     return Posting(
         source_job_id=source_job_id,
         title=title,
@@ -71,8 +92,55 @@ def read_posting(source: str, job: Any) -> Posting:
         in_canada=is_in_canada(place),
         in_ontario=is_in_ontario(place),
         remote=is_remote(place),
+        in_gta=is_in_gta(place),
         company_name=clean_text(fields.get("company_name")),
+        start_term=(
+            start_term(title, description, strings(fields.get("terms") or []))
+            if internship
+            else None
+        ),
+        duration_months=duration_months(title, description) if internship else None,
+        pay=read_pay(source, job),
+        skills=find_skills(description) if description else None,
     )
+
+
+_TAG = re.compile(r"<[^>]+>")
+
+
+def description_text(source: str, job: dict[str, Any]) -> str:
+    """Return a job's description as plain text with single spaces; "" if it has none.
+
+    Each ATS has its own (docs/sources.md): Greenhouse's `content` is HTML that is escaped once
+    more (`&lt;p&gt;`), so it is unescaped, stripped of tags, then unescaped again for the
+    entities inside; Lever splits it into descriptionPlain, lists and additionalPlain; Ashby
+    has descriptionPlain. SimplifyJobs lists have no description.
+    """
+    if source == "greenhouse":
+        content = job.get("content")
+        text = (
+            html.unescape(_TAG.sub(" ", html.unescape(content))) if isinstance(content, str) else ""
+        )
+    elif source == "lever":
+        parts = [job.get("descriptionPlain"), job.get("additionalPlain")]
+        for item in dicts(job.get("lists")):
+            content = item.get("content")
+            parts += [
+                item.get("text"),
+                _TAG.sub(" ", content) if isinstance(content, str) else None,
+            ]
+        text = " ".join(part for part in parts if isinstance(part, str))
+    elif source == "ashby":
+        plain = job.get("descriptionPlain")
+        text = plain if isinstance(plain, str) else ""
+    else:
+        text = ""
+    return " ".join(text.split())
+
+
+def _plain(fragment: str) -> str:
+    """Turn an HTML fragment (Lever's lists) into text: drop the tags, decode the entities."""
+    return html.unescape(_TAG.sub(" ", fragment))
 
 
 def _greenhouse(job: dict[str, Any]) -> dict[str, Any]:
@@ -137,6 +205,7 @@ def _simplify(job: dict[str, Any]) -> dict[str, Any]:
         "url": job.get("url"),
         "posted_at": _unix_time(job.get("date_posted"), per_second=1),
         "company_name": job.get("company_name"),
+        "terms": job.get("terms"),  # ["Summer 2027"], or ["N/A"] when SimplifyJobs doesn't know
     }
 
 

@@ -412,3 +412,67 @@ def test_a_suspicious_empty_records_an_empty_fetch(db: psycopg.Connection) -> No
     one_hour_later = T0 + timedelta(hours=1)
     # The fetch itself was empty; empty_since is what makes it suspicious.
     assert latest_fetch(db) == ("empty", one_hour_later, one_hour_later)
+
+
+def test_a_posting_in_the_gta_is_marked_and_overwritten(db: psycopg.Connection) -> None:
+    def in_gta() -> list[tuple[Any, ...]]:
+        return db.execute("SELECT source_job_id, in_gta FROM core.jobs ORDER BY job_id").fetchall()
+
+    toronto, ottawa = job(1), {**job(2), "location": {"name": "Ottawa, ON"}}
+    load_envelope(db, envelope([toronto, ottawa], hour=0))
+    assert in_gta() == [("1", True), ("2", False)]
+
+    moved = {**toronto, "location": {"name": "Ottawa, ON"}}
+    load_envelope(db, envelope([moved, ottawa], hour=1))
+    assert in_gta() == [("1", False), ("2", False)]
+
+
+def test_an_internships_term_and_length_are_stored(db: psycopg.Connection) -> None:
+    intern = {
+        **job(1, "Data Engineering Intern (Summer 2027)"),
+        "content": "&lt;p&gt;Join us for an 8-month co-op term.&lt;/p&gt;",  # escaped HTML
+    }
+    full_time = {**job(2, "Data Engineer"), "content": "&lt;p&gt;A 12-month contract.&lt;/p&gt;"}
+
+    load_envelope(db, envelope([intern, full_time]))
+
+    rows = db.execute(
+        "SELECT source_job_id, start_term, duration_months FROM core.jobs ORDER BY job_id"
+    ).fetchall()
+    assert rows == [("1", "Summer 2027", 8), ("2", None, None)]  # only internships are read
+
+
+def test_a_pay_range_is_stored_in_whole_units(db: psycopg.Connection) -> None:
+    paid = {
+        **job(1, "Data Engineering Intern"),
+        "pay_input_ranges": [
+            {"min_cents": 2400, "max_cents": 2800, "currency_type": "CAD", "title": "Hourly"}
+        ],
+    }
+
+    load_envelope(db, envelope([paid, job(2)]))
+
+    rows = db.execute(
+        "SELECT source_job_id, pay_low, pay_high, pay_currency, pay_period"
+        " FROM core.jobs ORDER BY job_id"
+    ).fetchall()
+    assert rows == [("1", 24, 28, "CAD", "hour"), ("2", None, None, None, None)]
+
+
+def test_the_database_refuses_half_a_pay_range(db: psycopg.Connection) -> None:
+    load_envelope(db, envelope([job(1)]))
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute("UPDATE core.jobs SET pay_low = 24")  # no high, currency or period
+
+
+def test_an_internships_skills_are_stored(db: psycopg.Connection) -> None:
+    asks = {**job(1, "Data Intern"), "content": "&lt;p&gt;Python and SQL.&lt;/p&gt;"}
+    asks_none = {**job(2, "Marketing Intern"), "content": "&lt;p&gt;Love stories.&lt;/p&gt;"}
+    full_time = {**job(3, "Data Engineer"), "content": "&lt;p&gt;Python.&lt;/p&gt;"}
+
+    load_envelope(db, envelope([asks, asks_none, full_time]))
+
+    rows = db.execute("SELECT source_job_id, skills FROM core.jobs ORDER BY job_id").fetchall()
+    # [] has a description naming no skill; None had no description read (not an internship).
+    assert rows == [("1", ["Python", "SQL"]), ("2", []), ("3", None)]

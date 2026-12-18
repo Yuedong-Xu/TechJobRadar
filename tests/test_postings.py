@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from techjobradar.connectors import CONNECTORS
+from techjobradar.normalize.pay import Pay
 from techjobradar.normalize.postings import InvalidPosting, Posting, read_posting
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -38,6 +39,8 @@ def test_a_greenhouse_job() -> None:
         in_canada=False,
         in_ontario=False,
         remote=False,  # no workplace type, and no location text says remote
+        # "Base Salary" names no period; 22,500,000 cents is $225,000, so yearly by its size.
+        pay=Pay(200_000.0, 225_000.0, "USD", "year"),
     )
 
 
@@ -70,6 +73,7 @@ def test_an_ashby_job() -> None:
         in_canada=False,  # "North America" with the country United States
         in_ontario=False,
         remote=True,
+        pay=Pay(240_000.0, 320_000.0, "USD", "year"),  # the "Salary" component, "1 YEAR"
     )
 
 

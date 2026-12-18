@@ -24,7 +24,8 @@ TechJobRadar is a personal job-market data platform. Every hour, on AWS, it pull
 | 6 ✅ | Run hourly on AWS: S3, RDS, three Lambdas, EventBridge Scheduler, CloudWatch alarms, README and runbook. This is v0.1, the version I apply with | It runs for three days with my laptop off, and a real alert reaches my phone | Phase 2 |
 | 7 ✅ | Workday: load the Workday postings that the SimplifyJobs lists carry (Workday's terms forbid fetching its sites directly) | Their postings reach the database and the alerts; a change in the lists' format fails loudly | Phase 3 |
 | 8 ✅ | Dashboard: React + FastAPI reading RDS, deployed on AWS, with three pages (Jobs, Market, Health) and simple counts | The live site shows current postings, and its counts match a hand-written query | Phase 3 |
-| 9 | More sources: SmartRecruiters and Workable | Each new source is added without changing core code | Phase 4 |
+| 9 | Intern market: the intern and co-op market of the GTA, Ontario and Canada on an Interns page: role, start term, length, hourly pay, skills, top employers | The live Interns page's numbers match a hand-written query on RDS | Phase 3b |
+| 10 | More sources: SmartRecruiters and Workable | Each new source is added without changing core code | Phase 4 |
 
 **Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, fetch Workday right after the AWS step. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Workday is Step 7, right after Step 6.
 
@@ -195,9 +196,10 @@ Added only when a step needs them:
     - Then it reads the location texts, including Greenhouse's offices, which the stored location leaves out.
     - City and province columns wait until a step needs them.
   - Employment type and seniority: derive from structured fields first, then from the title.
-- **Salary and skills: Stretch (decided 2026-11-30).** If they're ever built:
-  - Salary uses structured compensation fields first, keeps the raw text, and converts to annual only under a documented, flagged assumption.
-  - Skills use a word-boundary dictionary, with precision measured on a hand-labelled sample.
+- **Salary, skills, start term, length and role, for internships (Step 9, decided 2026-12-18; Stretch before).** Judged at load from the raw job, like the location facts, since descriptions aren't stored (`techjobradar/normalize/`):
+  - Pay uses the structured compensation fields only (Greenhouse, Lever, Ashby), in whole units with its period; a range that doesn't fit its period is dropped, not guessed. The Interns page converts CAD ranges to hourly under a stated assumption (40 hours a week, 2,080 a year).
+  - Skills use a word-boundary dictionary of 66 skills in 12 categories; precision on a hand-checked sample of 40 matches was 40/40. Descriptions, and so skills, start terms and lengths, are read only for internship titles: it means nothing for full-time jobs and made each load 20 seconds slower.
+  - The role category is read from the title in the `mart` views, so a rule change needs no reload.
 - **Alert rules (`config/alerts.yaml`, built in Step 5; see `docs/alerts.md`).**
   - A posting is sent when all four hold:
     - its title contains one of `roles`;
@@ -225,13 +227,28 @@ Added only when a step needs them:
 | What's new? | Open postings first seen in the last 7 days, not counting each board's first load |
 | What's open for me? | Open postings that match my alert rules (those alerted, in `ops.alerts_sent`), and how many are new this week |
 
-Skills, salaries, seniority, role categories, trends and time-to-close are not built: they need extraction or history. They move to Stretch.
+Trends and time-to-close are not built: they need history. Skills, pay, start terms, lengths and role categories are built for internships in Step 9 (§4.2); for full-time jobs they wait.
 
 **Metric rules** (written out in `docs/metrics.md`):
 - Shares are total numerator ÷ total denominator, never an average of per-group rates.
 - A share is shown only when it rests on at least 10 postings; otherwise "not enough data". Counts are exact and always shown (decided 2026-12-17: hiding "3 new for me" would hide facts, not noise).
 - "New this week" means first seen in the last 7 days and later than the board's first load (decided 2026-12-17): a board's first load brings its whole backlog, which would otherwise count as new for a week, and RDS started on 2026-12-04.
 - Applicant counts aren't available from public job-board APIs, so they are not tracked.
+
+### 4.2 The intern market (Step 9)
+
+The Interns page answers, for intern and co-op postings in the GTA, Ontario or Canada:
+
+| Question | Metric |
+|---|---|
+| How many, and what's new? | Open internships; new this week |
+| What kind of role? | Open internships per role category (15) |
+| When, and for how long? | Per start term ("Summer 2027"); per length (4, 8, 12, 16 months) |
+| What does it pay? | Median and quartiles of hourly pay in CAD, from 10 postings with a CAD range |
+| Which skills? | Share of postings with a description naming each skill, and each of 12 skill categories |
+| Who hires most interns? | Open internships per employer, top 15 |
+
+Every chart states how many postings it rests on: lengths and pay are stated by few postings, and SimplifyJobs postings have no description, so no skills. Headcount ("how many interns") isn't published by public board APIs; postings are counted instead. Definitions and limits are in `docs/metrics.md`.
 
 ---
 
@@ -319,7 +336,20 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 - Workday postings reach the database and the alerts.
 - The live site shows current postings, and its counts match a hand-written query.
 
-### Phase 4 — More sources (Step 9)
+### Phase 3b — The intern market (Step 9, Dec 18–)
+
+Asked for on 2026-12-18: the dashboard's "where are the jobs" counts don't help choose an internship. For intern and co-op postings in three nesting areas (the GTA, Ontario, Canada):
+
+**Build:**
+- An `in_gta` fact at load (Toronto and the regions of Durham, York, Peel and Halton; Waterloo and Hamilton count in Ontario only); a GTA place is in Ontario and Canada too.
+- Start term (SimplifyJobs' `terms`, else the title, else the description), length, structured pay and skills, at load, for internships (§4).
+- 15 role categories from the title (backend, frontend, full stack, mobile, data engineering, data science, machine learning, analysis, quant, hardware...), in `mart.open_jobs`.
+- `mart.intern_*` views by area: counts, roles, terms, lengths, top employers, hourly pay (median and quartiles from 10 postings), skills and skill categories (`docs/metrics.md`).
+- `GET /api/interns`, a GTA filter and a "Starts" column on the Jobs page, and an Interns page.
+
+**Done when:** the live Interns page's numbers match the hand-written intern queries run on RDS.
+
+### Phase 4 — More sources (Step 10)
 
 **Build:** SmartRecruiters and Workable, onboarded using the `add-source` skill and `docs/adding-a-source.md`.
 
@@ -329,7 +359,7 @@ Dates are targets. **v0.1, at the end of Phase 2, is the version for the résum�
 
 - Redshift and Tableau, for the co-op's stack: load a snapshot of the current postings into Redshift Serverless with `COPY`, and build one Tableau dashboard over ODBC. Use the $300 trial, check whether a Free plan account can use it, and delete the workgroup when done.
 - dbt for the `mart` views, once there are more than a few.
-- Skills, salary, seniority and role-category extraction.
+- Skills, salary, seniority and role categories for full-time jobs (Step 9 built them for internships).
 - Adzuna, with cross-source dedup (the same role found via the aggregator and via the company's own board).
 - Infrastructure as code (Terraform or AWS SAM) for everything built by hand in Steps 6 and 8.
 - Airflow running locally in Docker, to learn the most widely used orchestrator.
