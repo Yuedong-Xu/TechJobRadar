@@ -4,10 +4,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from techjobradar.config import Seed
+from techjobradar.connectors import ATS_CONNECTORS
 from techjobradar.discovery.probe import Board, SeedReport
 from techjobradar.discovery.progress import RECHECK_AFTER_DAYS, load_probed, save_probed
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+
+
+def on_every_ats(token: str) -> list[str]:
+    """What a probe by name tries: the token on every ATS discovery supports."""
+    return [f"{source}/{token}" for source in ATS_CONNECTORS]
+
+
 FOUND = SeedReport(
     Seed.model_validate(
         {
@@ -31,8 +39,10 @@ def test_a_saved_probe_reads_back_the_same(tmp_path: Path) -> None:
 
 def test_the_latest_probe_of_a_seed_wins(tmp_path: Path) -> None:
     path = tmp_path / "probed.jsonl"
-    nothing = SeedReport(Seed(group="g", name="Acme"), tried=["greenhouse/acme"])
-    found = SeedReport(Seed(group="g", name="Acme"), boards=FOUND.boards, tried=["ashby/acme"])
+    nothing = SeedReport(Seed(group="g", name="Acme"), tried=on_every_ats("acme"))
+    found = SeedReport(
+        Seed(group="g", name="Acme"), boards=FOUND.boards, tried=on_every_ats("acme")
+    )
 
     save_probed(path, "name:acme", nothing, probed_at=NOW - timedelta(days=2))
     save_probed(path, "name:acme", found, probed_at=NOW - timedelta(days=1))
@@ -49,6 +59,48 @@ def test_failed_and_old_probes_are_probed_again(tmp_path: Path) -> None:
     save_probed(path, "board:ashby:beta", FOUND, probed_at=old)
 
     assert load_probed(path, now=NOW) == {}
+
+
+def test_a_seed_probed_by_name_before_an_ats_was_added_is_probed_again(tmp_path: Path) -> None:
+    path = tmp_path / "probed.jsonl"
+    # As the real history had for 140 seeds: tried on three ATSs, before Workable was added.
+    before = SeedReport(
+        Seed(group="g", name="Acme"),
+        tried=["greenhouse/acme", "lever/acme", "lever/acme-corp", "ashby/acme"],
+    )
+    since = SeedReport(Seed(group="g", name="Beta"), tried=on_every_ats("beta"))
+
+    save_probed(path, "name:acme", before, probed_at=NOW)
+    save_probed(path, "name:beta", since, probed_at=NOW)
+
+    assert load_probed(path, now=NOW) == {"name:beta": since}
+
+
+def test_a_board_link_or_a_note_needs_no_other_ats(tmp_path: Path) -> None:
+    path = tmp_path / "probed.jsonl"
+    # FOUND links to an Ashby board, so it tried that board alone. Neither seed below tried
+    # anything: there is nothing to try for them on any ATS.
+    workday = SeedReport(
+        Seed.model_validate(
+            {
+                "group": "banks",
+                "name": "Acme Bank",
+                "careers_url": "https://acmebank.wd3.myworkdayjobs.com/External",
+            }
+        ),
+        note="careers_url is a workday site, which isn't supported yet",
+    )
+    no_token = SeedReport(Seed(group="g", name="!!!"), note="no token can be made from this name")
+
+    save_probed(path, "board:ashby:beta", FOUND, probed_at=NOW)
+    save_probed(path, "name:acme bank", workday, probed_at=NOW)
+    save_probed(path, "name:!!!", no_token, probed_at=NOW)
+
+    assert load_probed(path, now=NOW) == {
+        "board:ashby:beta": FOUND,
+        "name:acme bank": workday,
+        "name:!!!": no_token,
+    }
 
 
 def test_a_line_cut_short_by_a_stopped_run_is_skipped(tmp_path: Path) -> None:
