@@ -148,10 +148,19 @@ def test_boards_come_with_review_hints(client: httpx.Client, respx_mock: respx.M
         "apiVersion": "1",
         "jobs": [{"location": "Remote", "secondaryLocations": [{"location": "Montréal"}]}],
     }
+    # One job, listed once for each place: only the second entry shows it is in Canada too.
+    workable_account = {
+        "name": "Acme",
+        "description": "",
+        "jobs": [
+            {"shortcode": "A1", "locations": [{"city": "Boston", "countryCode": "US"}]},
+            {"shortcode": "A1", "locations": [{"city": "Toronto", "countryCode": "CA"}]},
+        ],
+    }
     respx_mock.get(url("greenhouse", "acme")).respond(200, json=greenhouse_board)
     respx_mock.get(url("lever", "acme")).respond(200, json=lever_postings)
     respx_mock.get(url("ashby", "acme")).respond(200, json=ashby_board)
-    respx_mock.get(url("workable", "acme")).respond(404)
+    respx_mock.get(url("workable", "acme")).respond(200, json=workable_account)
 
     report = probe(Seed(group="tech", name="Acme"), client)
 
@@ -168,6 +177,7 @@ def test_boards_come_with_review_hints(client: httpx.Client, respx_mock: respx.M
             "lever", "acme", jobs=2, canada_jobs=1, locations=["Remote", "London"], board_name=None
         ),
         Board("ashby", "acme", jobs=1, canada_jobs=1, locations=["Remote"], board_name=None),
+        Board("workable", "acme", jobs=1, canada_jobs=1, locations=["Boston"], board_name=None),
     ]
 
 
