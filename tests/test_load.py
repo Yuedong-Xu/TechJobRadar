@@ -425,3 +425,18 @@ def test_a_posting_in_the_gta_is_marked_and_overwritten(db: psycopg.Connection) 
     moved = {**toronto, "location": {"name": "Ottawa, ON"}}
     load_envelope(db, envelope([moved, ottawa], hour=1))
     assert in_gta() == [("1", False), ("2", False)]
+
+
+def test_an_internships_term_and_length_are_stored(db: psycopg.Connection) -> None:
+    intern = {
+        **job(1, "Data Engineering Intern (Summer 2027)"),
+        "content": "&lt;p&gt;Join us for an 8-month co-op term.&lt;/p&gt;",  # escaped HTML
+    }
+    full_time = {**job(2, "Data Engineer"), "content": "&lt;p&gt;A 12-month contract.&lt;/p&gt;"}
+
+    load_envelope(db, envelope([intern, full_time]))
+
+    rows = db.execute(
+        "SELECT source_job_id, start_term, duration_months FROM core.jobs ORDER BY job_id"
+    ).fetchall()
+    assert rows == [("1", "Summer 2027", 8), ("2", None, None)]  # only internships are read
