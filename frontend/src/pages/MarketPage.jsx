@@ -26,19 +26,19 @@ export default function MarketPage({ params }) {
         <StatTile
           label="Open postings"
           value={data.open_postings}
-          href={makeHash('jobs', { canada: '0' })}
+          href={makeHash('jobs', { canada: '0', level: 'all' })}
         />
         <StatTile
           label="New this week"
           value={data.new_this_week}
-          href={makeHash('jobs', { canada: '0', new: true })}
+          href={makeHash('jobs', { canada: '0', level: 'all', new: true })}
         />
         {data.for_me !== null && ( // null on the public site, which says nothing about my alerts
           <StatTile
             label="Match my alerts"
             value={data.for_me}
             note={`${formatCount(data.for_me_new_this_week)} new this week`}
-            href={makeHash('jobs', { canada: '0', for_me: true })}
+            href={makeHash('jobs', { canada: '0', level: 'all', for_me: true })}
           />
         )}
       </div>
@@ -139,7 +139,7 @@ function TopCompanies({ companies, rank }) {
               <tr key={company.company}>
                 <td className="muted">{index + 1}</td>
                 <td>
-                  <a href={makeHash('jobs', { canada: rank === 'in_canada' ? undefined : '0', q: company.company })}>
+                  <a href={makeHash('jobs', { canada: rank === 'in_canada' ? undefined : '0', level: 'all', q: company.company })}>
                     {company.company}
                   </a>
                 </td>
