@@ -350,3 +350,28 @@ def test_api_runs_the_hand_written_check_when_asked(
     printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert printed[-1]["message"] == "lambda finished"  # the line the alarms count
     assert [line["check"] for line in printed[:-1]] == list(result["checks"])
+
+
+def test_the_check_runs_with_real_numbers_in_it(
+    db: psycopg.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # On an empty database every median is NULL; with paid internships it is a PostgreSQL
+    # numeric (Decimal). The first run on RDS crashed there: json.dumps refused the Decimal.
+    company_id = db.execute(
+        "INSERT INTO core.companies (source, board_token, name)"
+        " VALUES ('greenhouse', 'acme', 'Acme') RETURNING company_id"
+    ).fetchone()[0]
+    for number in range(1, 4):
+        db.execute(
+            "INSERT INTO core.jobs (company_id, source_job_id, title, status, first_seen_at,"
+            " last_seen_at, in_canada, in_ontario, remote, pay_low, pay_high, pay_currency,"
+            " pay_period) VALUES (%s, %s, 'Data Intern', 'open', now(), now(), true, true, false,"
+            " 25.50, 30.25, 'CAD', 'hour')",
+            (company_id, str(number)),
+        )
+
+    result = handlers.api({"check_counts": True}, None)
+
+    assert result["checks"]["intern_pay_ontario"] == [[3, 27.88]]  # floats, not Decimals
+    json.dumps(result)  # what Lambda does with the return value
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["exit_code"] == 0

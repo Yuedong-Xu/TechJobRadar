@@ -10,6 +10,16 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-18: The hand-written check crashed on RDS once it returned a median
+
+- **Symptom:** after deploying Step 9, `aws lambda invoke --function-name techjobradar-api --payload '{"check_counts": true}'` returned `TypeError: Object of type Decimal is not JSON serializable` instead of the checks. The site itself was fine.
+- **Cause:** Step 9 added `intern_pay_ontario` to `sql/check_counts.sql`, the first check returning a PostgreSQL `numeric` (a median). psycopg returns `numeric` as Python's `Decimal`, which `json.dumps` refuses. The per-check log lines used `default=str`; the handler's last line (`_finished`) and Lambda's own serialization of the return value didn't.
+- **Fix:** `run_checks()` turns every `Decimal` into a float, so whatever runs the checks gets JSON-ready rows.
+- **How it was found:** the post-deploy check on AWS, the step that compares the live page with RDS. The tests had passed because their check test ran on an empty database, where the median is NULL, not a `Decimal`. A new test runs the check with paid internships and `json.dumps` the result; it fails on the old code with the same error.
+- **AI-written code involved?** Yes. Claude Code added the pay check without noticing it was the first to return `numeric`, and tested the handler only on an empty database. The lesson: test a data path with data in it; an empty table hides the types real rows bring.
+
+---
+
 ## 2026-12-17: The hand-written check returned its regions in a different order on real data
 
 - **Symptom:** `make check-counts` on the local database (42,537 postings) listed the regions as Unknown, Ontario, Outside Canada, Rest of Canada, Remote for Canada, not in the order of the page. The test comparing the check with `/api/market` had passed on its small test database.
