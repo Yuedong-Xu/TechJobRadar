@@ -20,9 +20,12 @@ As of 2026-12-09:
 - **Alerts on Telegram**, each posting at most once, for postings that match my rules.
 - **Alarm emails** for crashes, failed boards, suspicious empties, and silence (no successful
   load in 3 hours). A forced failure was tested.
-- 400+ tests, run in CI; every load is idempotent and tested as such.
+- **A live dashboard** at https://d20wxwtekqqf15.cloudfront.net: the open postings with
+  filters, simple market counts and each board's health. Its numbers match a hand-written
+  query on RDS.
+- 500+ tests, run in CI; every load is idempotent and tested as such.
 
-Not yet: the dashboard on AWS (Step 8, built locally), SmartRecruiters and Workable (Step 9).
+Not yet: SmartRecruiters and Workable (Step 9).
 The plan and every decision are in [PLAN.md](PLAN.md).
 
 ## Architecture
@@ -49,6 +52,8 @@ The plan and every decision are in [PLAN.md](PLAN.md).
   └──────────────────────────────────────────────────┘
 
   CloudWatch Logs ─> metric filters ─> 4 alarms ─> SNS ─> email
+
+  Dashboard: CloudFront ─> S3 (the page) and ─> Lambda api (FastAPI, in the VPC) ─> RDS
 ```
 
 How it fits together:
@@ -94,7 +99,7 @@ every setting. `docs/runbook.md` covers every alarm and the everyday tasks.
 
 ## Dashboard
 
-Three pages over the current postings (Step 8; built locally, deployed on AWS next):
+Three pages over the current postings (Step 8), live at https://d20wxwtekqqf15.cloudfront.net:
 
 - **Jobs**: open postings with filters (Canada, Ontario, remote, intern / co-op, new grad, new
   this week, matching my alerts, keyword), 50 per page. Each links to the original posting;

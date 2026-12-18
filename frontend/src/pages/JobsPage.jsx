@@ -3,8 +3,9 @@
 // rule 6); the description stays on the employer's site.
 //
 // The URL's hash holds the filters (route.js), so it is the one source of truth: ticking a box
-// writes the hash, and the page re-reads it and asks the API again. Canada is on unless the
-// hash says canada=0, since that is the job search this tool is for.
+// writes the hash, and the page re-reads it and asks the API again. The defaults are the job
+// search this tool is for: Canada is on unless the hash says canada=0, and the level is
+// intern / co-op unless it says level=all (decided 2026-12-18).
 import { useEffect, useState } from 'react'
 import { formatCount, formatDaysAgo } from '../format.js'
 import { makeHash } from '../route.js'
@@ -18,7 +19,7 @@ const FLAGS = [
   { key: 'for_me', label: 'For me' },
 ]
 const LEVELS = [
-  { value: '', label: 'All levels' },
+  { value: 'all', label: 'All levels' },
   { value: 'intern_coop', label: 'Intern / co-op' },
   { value: 'new_grad', label: 'New grad' },
 ]
@@ -31,7 +32,7 @@ function readFilters(params) {
     remote: params.get('remote') === '1',
     new: params.get('new') === '1',
     for_me: params.get('for_me') === '1',
-    level: params.get('level') ?? '',
+    level: params.get('level') ?? 'intern_coop', // 'all': every level
     q: params.get('q') ?? '',
     page: Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1),
   }
@@ -43,6 +44,7 @@ function go(filters, changes) {
   window.location.hash = makeHash('jobs', {
     ...next,
     canada: next.canada ? undefined : '0',
+    level: next.level === 'intern_coop' ? undefined : next.level,
     page: next.page > 1 ? next.page : undefined,
   })
 }
@@ -51,7 +53,8 @@ export default function JobsPage({ params, isPublic }) {
   const filters = readFilters(params)
   if (isPublic) filters.for_me = false // the public site has no "for me"
   // Asks the API again whenever any filter changes; the previous page stays while it loads.
-  const { data: result, loading, error } = useApi('jobs', { ...filters, q: filters.q.trim() })
+  const level = filters.level === 'all' ? '' : filters.level // the API's "no level filter"
+  const { data: result, loading, error } = useApi('jobs', { ...filters, level, q: filters.q.trim() })
 
   return (
     <section aria-labelledby="jobs-title">

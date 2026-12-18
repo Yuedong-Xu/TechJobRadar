@@ -10,6 +10,16 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-17: The hand-written check returned its regions in a different order on real data
+
+- **Symptom:** `make check-counts` on the local database (42,537 postings) listed the regions as Unknown, Ontario, Outside Canada, Rest of Canada, Remote for Canada, not in the order of the page. The test comparing the check with `/api/market` had passed on its small test database.
+- **Cause:** `sql/check_counts.sql` built the regions and workplace types from five and four `SELECT ... UNION ALL` branches with no `ORDER BY`. SQL promises no row order without `ORDER BY`, not even for `UNION ALL`: on a few rows PostgreSQL happened to return them in written order, on 42,000 rows its plan returned them differently.
+- **Fix:** both queries wrap the union in a subquery and sort it with `ORDER BY array_position(ARRAY[...], region)`, the page's fixed order.
+- **How it was found:** running the check on real data before calling it done, as B3's local "done when" (API numbers = hand-written query); the eye caught the order before the comparison script did.
+- **AI-written code involved?** Yes. Claude Code wrote the union without an `ORDER BY`, and the test passed by luck. The lesson: a test on a handful of rows can pass on behaviour SQL never promised; run the real data through at least once.
+
+---
+
 ## 2026-12-05: One empty job board sent about 60 alarm emails in a day
 
 - **Symptom:** from 00:05 Toronto time, `tjr-suspicious-empty` and `tjr-run-needs-a-look` emailed ALARM and then OK every hour, and `tjr-no-load-3h` stayed in ALARM, although every run loaded all 411 boards and the database kept updating.

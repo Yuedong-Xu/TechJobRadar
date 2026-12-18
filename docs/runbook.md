@@ -124,6 +124,43 @@ another ATS, update the watchlist and `make upload-config`.
 **Fix:** turn back on what was off. Missed runs need no backfill: the next run fetches every
 open posting again. Only postings that opened and closed inside the gap are never seen.
 
+## The dashboard
+
+https://d20wxwtekqqf15.cloudfront.net (Step 8; how it is built: `docs/aws-setup.md` §9). It
+reads RDS through the api Lambda, so it is as fresh as the latest load, with no cache on
+`/api/*`.
+
+**The page doesn't load, or shows "Couldn't load":**
+```
+curl -s https://d20wxwtekqqf15.cloudfront.net/api/config        # {"public":true} when healthy
+aws logs tail /aws/lambda/techjobradar-api --since 1h
+```
+- HTTP 403 from `/api/*`: CloudFront isn't allowed to call the Function URL. Check the
+  function's resource policy (`aws lambda get-policy --function-name techjobradar-api`) names
+  the distribution, for both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction`.
+- HTTP 500 with a traceback in the log: a bug, or RDS unreachable (`connection timeout`):
+  check the function is still in `tjr-lambda-db`. **No alarm fires for a 500**: FastAPI
+  answers it, so Lambda doesn't count an error. A crash or timeout does fire
+  `tjr-lambda-errors`.
+- The page itself (not `/api/*`) fails: `make deploy-web` again; it rebuilds, uploads and
+  invalidates CloudFront's cache.
+
+**Check the live numbers against a hand-written query** (PLAN.md Step 8's "done when"):
+```
+aws lambda invoke --function-name techjobradar-api --payload '{"check_counts": true}' \
+    --cli-binary-format raw-in-base64-out out.json && cat out.json
+```
+It runs `sql/check_counts.sql` on RDS, read-only; compare with the Market page right after,
+before the next load changes the data.
+
+**A board shows "stale" or stays "unknown" on the Health page:** it is no longer fetched,
+usually because it left the watchlist. Its postings stay open (a board that isn't fetched
+closes nothing). A board removed before migration 0007 never got a status, so it shows
+"unknown" rather than "stale" (Hankook Tire America, removed 2026-12-09).
+
+**Publish a change:** `make deploy` for the API (with the other functions), `make deploy-web`
+for the page.
+
 ## Everyday tasks
 
 | Task | How |
