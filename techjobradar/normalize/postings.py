@@ -27,6 +27,7 @@ from techjobradar.normalize.location import (
     job_place,
 )
 from techjobradar.normalize.pay import Pay, read_pay
+from techjobradar.normalize.skills import find_skills
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,9 @@ class Posting:
     start_term: str | None = None  # an internship's start, such as "Summer 2027"
     duration_months: int | None = None  # an internship's length: 4, 8, 12 or 16
     pay: Pay | None = None  # the structured pay range, if the ATS gives one (normalize/pay.py)
+    # The skills an internship's description names (normalize/skills.py): [] when it names
+    # none, None when there is no description to read (SimplifyJobs, or not an internship).
+    skills: list[str] | None = None
     # The employer, only when one board holds many (simplify); else None, and the board's
     # company in core.companies is the employer.
     company_name: str | None = None
@@ -97,6 +101,7 @@ def read_posting(source: str, job: Any) -> Posting:
         ),
         duration_months=duration_months(title, description) if internship else None,
         pay=read_pay(source, job),
+        skills=find_skills(description) if description else None,
     )
 
 
@@ -131,6 +136,11 @@ def description_text(source: str, job: dict[str, Any]) -> str:
     else:
         text = ""
     return " ".join(text.split())
+
+
+def _plain(fragment: str) -> str:
+    """Turn an HTML fragment (Lever's lists) into text: drop the tags, decode the entities."""
+    return html.unescape(_TAG.sub(" ", fragment))
 
 
 def _greenhouse(job: dict[str, Any]) -> dict[str, Any]:

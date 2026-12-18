@@ -13,6 +13,7 @@ ALTER TABLE core.jobs
     ADD COLUMN pay_currency text,  -- ISO 4217: CAD, USD
     ADD COLUMN pay_period text  -- what the range is per
         CHECK (pay_period IN ('hour', 'week', 'month', 'year')),
+    ADD COLUMN skills text[],  -- the skills an internship's description names
     -- All four or none: a range means nothing without its currency and period.
     ADD CONSTRAINT jobs_pay_complete CHECK (
         (pay_low IS NULL) = (pay_high IS NULL)
@@ -43,3 +44,9 @@ COMMENT ON COLUMN core.jobs.pay_currency IS 'The range''s currency, ISO 4217 (CA
 COMMENT ON COLUMN core.jobs.pay_period IS
     'What the range is per: hour, week, month or year. Greenhouse states none: its range title '
     'decides ("Hourly Pay Range"), else the size (under 500 hourly, from 10,000 yearly).';
+COMMENT ON COLUMN core.jobs.skills IS
+    'The skills an internship''s description names, from a fixed dictionary, in its order '
+    '(techjobradar/normalize/skills.py). An empty array: it has a description that names none. '
+    'NULL: there was no description to read (SimplifyJobs lists, postings that are not '
+    'internships), or not loaded since migration 0012. Share of a skill = postings naming it / '
+    'postings whose skills are not NULL.';

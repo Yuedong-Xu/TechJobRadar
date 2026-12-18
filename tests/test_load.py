@@ -464,3 +464,15 @@ def test_the_database_refuses_half_a_pay_range(db: psycopg.Connection) -> None:
 
     with pytest.raises(psycopg.errors.CheckViolation):
         db.execute("UPDATE core.jobs SET pay_low = 24")  # no high, currency or period
+
+
+def test_an_internships_skills_are_stored(db: psycopg.Connection) -> None:
+    asks = {**job(1, "Data Intern"), "content": "&lt;p&gt;Python and SQL.&lt;/p&gt;"}
+    asks_none = {**job(2, "Marketing Intern"), "content": "&lt;p&gt;Love stories.&lt;/p&gt;"}
+    full_time = {**job(3, "Data Engineer"), "content": "&lt;p&gt;Python.&lt;/p&gt;"}
+
+    load_envelope(db, envelope([asks, asks_none, full_time]))
+
+    rows = db.execute("SELECT source_job_id, skills FROM core.jobs ORDER BY job_id").fetchall()
+    # [] has a description naming no skill; None had no description read (not an internship).
+    assert rows == [("1", ["Python", "SQL"]), ("2", []), ("3", None)]
