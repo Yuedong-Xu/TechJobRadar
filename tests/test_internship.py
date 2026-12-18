@@ -23,7 +23,7 @@ def test_the_python_and_sql_intern_words_are_the_same() -> None:
     # If the two lists drift apart, some counted internships would never get a term.
     sql = MART_OPEN_JOBS.read_text(encoding="utf-8")
     match = re.search(r"\(\?:([^)]*)\)\(\?!\\w\)'\s*AS is_intern_coop", sql)
-    assert match, "is_intern_coop's phrase list not found in migration 0008"
+    assert match, "is_intern_coop's phrase list not found in mart.open_jobs' latest migration"
     assert set(match.group(1).split("|")) == set(INTERN_PHRASES)
 
 

@@ -511,3 +511,56 @@ def test_every_mart_column_is_described(db: psycopg.Connection) -> None:
     ).fetchall()
 
     assert undescribed == []  # CLAUDE.md: every column described
+
+
+# mart.open_jobs: role, from the title (migration 0013).
+
+
+@pytest.mark.parametrize(
+    ("title", "role"),
+    [
+        ("Junior Software Developer Co-op Intern", "Software engineering"),
+        ("Full Stack Software Engineer Intern", "Software engineering"),
+        (
+            "Data Engineering Intern - AI & Analytics",
+            "Data & ML",
+        ),  # not Software, though "engineer"
+        ("Machine Learning Software Engineer Co-op", "Data & ML"),
+        ("Quantitative Equity Developer Intern", "Data & ML"),
+        ("Quantum and Chemistry Research Intern", "Business & other"),  # quantum isn't quant
+        ("Data Analyst Co-op Intern", "Data & business analysis"),
+        ("Analog/Mixed-Signal IC Design Co-Op/Intern", "Hardware & engineering"),  # not Design
+        ("Physical Design Engineer Intern", "Hardware & engineering"),
+        ("Stage automatisation industrielle | PLC et robot", "Hardware & engineering"),
+        ("Cloud Engineer Intern", "IT, cloud & security"),
+        ("May 2027 Desktop Support Co-op", "IT, cloud & security"),
+        ("Associate Product Manager Intern", "Product & design"),
+        ("Graphic Design Intern", "Product & design"),
+        ("Intern - Sales Support", "Business & other"),
+    ],
+)
+def test_the_role_is_read_from_the_title(db: psycopg.Connection, title: str, role: str) -> None:
+    add_job(db, add_board(db), 1, title=title)
+
+    assert open_jobs(db, "role") == [(role,)]
+
+
+@pytest.mark.parametrize(
+    ("category", "role"),
+    [("Software", "Software engineering"), ("AI/ML/Data", "Data & ML"), ("Quant", "Data & ML"),
+     ("Hardware", "Hardware & engineering"), ("Product", "Product & design")],
+)  # fmt: skip
+def test_a_simplify_title_without_a_role_uses_its_category(
+    db: psycopg.Connection, category: str, role: str
+) -> None:
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, title="Summer 2027 Intern", department=category, company_name="TD")
+
+    assert open_jobs(db, "role") == [(role,)]
+
+
+def test_the_title_wins_over_simplifys_category(db: psycopg.Connection) -> None:
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_job(db, simplify, 1, title="Data Analyst Intern", department="Software", company_name="TD")
+
+    assert open_jobs(db, "role") == [("Data & business analysis",)]
