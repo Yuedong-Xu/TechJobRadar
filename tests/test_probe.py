@@ -12,6 +12,7 @@ import respx
 
 from techjobradar.config import Seed, Source
 from techjobradar.connectors import ATS_CONNECTORS, CONNECTORS
+from techjobradar.discovery.links import BOARD_URLS, SUPPORTED_HOSTS
 from techjobradar.discovery.probe import Board, SeedReport, Throttle, probe_seed
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -52,8 +53,13 @@ def test_every_source_in_config_has_a_connector() -> None:
 
 def test_discovery_probes_ats_boards_but_never_simplify() -> None:
     # simplify is a list of postings, not a company's board: guessing tokens there is useless.
-    assert set(ATS_CONNECTORS) == {"greenhouse", "lever", "ashby"}
+    assert set(ATS_CONNECTORS) == {"greenhouse", "lever", "ashby", "workable"}
     assert probe_seed.__kwdefaults__["connectors"] is ATS_CONNECTORS
+
+
+def test_every_supported_link_has_a_board_page_and_a_connector() -> None:
+    # A link discovery reads must name a board it can probe, and a page it can link back to.
+    assert set(SUPPORTED_HOSTS.values()) == set(BOARD_URLS) == set(ATS_CONNECTORS)
 
 
 def test_a_link_to_a_supported_board_checks_only_that_board(
@@ -90,6 +96,8 @@ def test_a_name_is_tried_on_every_ats_until_each_finds_a_board(
     respx_mock.get(url("lever", "acmecorp")).respond(200, content=postings)
     respx_mock.get(url("ashby", "acmecorp")).respond(404)
     respx_mock.get(url("ashby", "acme-corp")).respond(404)
+    respx_mock.get(url("workable", "acmecorp")).respond(404)
+    respx_mock.get(url("workable", "acme-corp")).respond(404)
 
     report = probe(Seed(group="tech", name="Acme Corp"), client)
 
@@ -99,6 +107,8 @@ def test_a_name_is_tried_on_every_ats_until_each_finds_a_board(
         "lever/acmecorp",  # found here, so lever/acme-corp is never requested
         "ashby/acmecorp",
         "ashby/acme-corp",
+        "workable/acmecorp",
+        "workable/acme-corp",
     ]
     assert [(board.source, board.token, board.jobs) for board in report.boards] == [
         ("greenhouse", "acme-corp", 0),  # an empty board still exists
@@ -113,6 +123,7 @@ def test_a_failed_request_is_recorded_as_an_error(
     respx_mock.get(url("greenhouse", "acme")).respond(500)
     respx_mock.get(url("lever", "acme")).respond(404)
     respx_mock.get(url("ashby", "acme")).respond(404)
+    respx_mock.get(url("workable", "acme")).respond(404)
 
     report = probe(Seed(group="tech", name="Acme"), client)
 
@@ -140,6 +151,7 @@ def test_boards_come_with_review_hints(client: httpx.Client, respx_mock: respx.M
     respx_mock.get(url("greenhouse", "acme")).respond(200, json=greenhouse_board)
     respx_mock.get(url("lever", "acme")).respond(200, json=lever_postings)
     respx_mock.get(url("ashby", "acme")).respond(200, json=ashby_board)
+    respx_mock.get(url("workable", "acme")).respond(404)
 
     report = probe(Seed(group="tech", name="Acme"), client)
 

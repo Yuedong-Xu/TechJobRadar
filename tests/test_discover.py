@@ -138,7 +138,7 @@ def small_world(tmp_path: Path, respx_mock: respx.MockRouter) -> list[respx.Rout
         respx_mock.get(CONNECTORS["ashby"].list_url("beta")).respond(200, json=CANADIAN_ASHBY),
         respx_mock.get(CONNECTORS["ashby"].list_url("gamma")).respond(200, content=gamma_jobs),
     ]
-    for source in ("lever", "ashby"):
+    for source in ("lever", "ashby", "workable"):
         routes.append(respx_mock.get(CONNECTORS[source].list_url("acme")).respond(404))
     for source in CONNECTORS:
         routes.append(respx_mock.get(CONNECTORS[source].list_url("nobody")).respond(404))

@@ -31,7 +31,7 @@ ALERTS_FILE = CONFIG_DIR / "alerts.yaml"
 AUTO_WATCHLIST_NAME = "watchlist.auto.yaml"
 
 # The ATS boards plus "simplify", the SimplifyJobs lists (docs/sources.md).
-Source = Literal["greenhouse", "lever", "ashby", "simplify"]
+Source = Literal["greenhouse", "lever", "ashby", "workable", "simplify"]
 
 # Letters, digits, dots, underscores and hyphens: safe to put into a URL path as it is.
 TOKEN_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"

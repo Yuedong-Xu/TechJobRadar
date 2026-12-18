@@ -1,0 +1,156 @@
+{
+  "name": "Genetec",
+  "description": "<p>Placeholder company description.</p>",
+  "jobs": [
+    {
+      "title": "Académie de support Genetec / Genetec Support Academy",
+      "shortcode": "54A244302B",
+      "code": "Corp-197",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Technical Support",
+      "url": "https://apply.workable.com/j/54A244302B",
+      "shortlink": "https://apply.workable.com/j/54A244302B",
+      "application_url": "https://apply.workable.com/j/54A244302B/apply",
+      "published_on": "2024-11-20",
+      "created_at": "2022-03-11",
+      "country": "Canada",
+      "city": "Montreal",
+      "state": "Quebec",
+      "education": "Associate Degree",
+      "experience": "Associate",
+      "function": "Information Technology",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "Canada",
+          "countryCode": "CA",
+          "city": "Montreal",
+          "region": "Quebec",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Placeholder description.</p>"
+    },
+    {
+      "title": "Account Executive, Enterprise",
+      "shortcode": "7C7D011B1A",
+      "code": "Sales-376",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Sales",
+      "url": "https://apply.workable.com/j/7C7D011B1A",
+      "shortlink": "https://apply.workable.com/j/7C7D011B1A",
+      "application_url": "https://apply.workable.com/j/7C7D011B1A/apply",
+      "published_on": "2026-10-30",
+      "created_at": "2026-10-30",
+      "country": "United States",
+      "city": "Boston",
+      "state": "Massachusetts",
+      "education": "Unspecified",
+      "experience": "Associate",
+      "function": "Sales",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "United States",
+          "countryCode": "US",
+          "city": "Boston",
+          "region": "Massachusetts",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Placeholder description.</p>"
+    },
+    {
+      "title": "Account Executive, Enterprise",
+      "shortcode": "7C7D011B1A",
+      "code": "Sales-376",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Sales",
+      "url": "https://apply.workable.com/j/7C7D011B1A",
+      "shortlink": "https://apply.workable.com/j/7C7D011B1A",
+      "application_url": "https://apply.workable.com/j/7C7D011B1A/apply",
+      "published_on": "2026-10-30",
+      "created_at": "2026-10-30",
+      "country": "United States",
+      "city": "Hartford",
+      "state": "Connecticut",
+      "education": "Unspecified",
+      "experience": "Associate",
+      "function": "Sales",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "United States",
+          "countryCode": "US",
+          "city": "Hartford",
+          "region": "Connecticut",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Placeholder description.</p>"
+    },
+    {
+      "title": "Contract Manager",
+      "shortcode": "CB353D4964",
+      "code": "CORP-606",
+      "employment_type": "Full-time",
+      "telecommuting": true,
+      "department": "Offerings & Transformation",
+      "url": "https://apply.workable.com/j/CB353D4964",
+      "shortlink": "https://apply.workable.com/j/CB353D4964",
+      "application_url": "https://apply.workable.com/j/CB353D4964/apply",
+      "published_on": "2026-11-03",
+      "created_at": "2026-11-03",
+      "country": "Canada",
+      "city": "Toronto",
+      "state": "Ontario",
+      "education": "Unspecified",
+      "experience": "Associate",
+      "function": "",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "Canada",
+          "countryCode": "CA",
+          "city": "Toronto",
+          "region": "Ontario",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Placeholder description.</p>"
+    },
+    {
+      "title": "Intern, EMEA Content Marketing (All Genders)",
+      "shortcode": "796B7C5211",
+      "code": "EMEA-111",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Marketing",
+      "url": "https://apply.workable.com/j/796B7C5211",
+      "shortlink": "https://apply.workable.com/j/796B7C5211",
+      "application_url": "https://apply.workable.com/j/796B7C5211/apply",
+      "published_on": "2026-11-20",
+      "created_at": "2026-11-20",
+      "country": "United Kingdom",
+      "city": "London",
+      "state": "England",
+      "education": "Bachelor's Degree",
+      "experience": "Internship",
+      "function": "Marketing",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "United Kingdom",
+          "countryCode": "GB",
+          "city": "London",
+          "region": "England",
+          "hidden": false
+        }
+      ],
+      "description": "<p>Placeholder description.</p>"
+    }
+  ]
+}

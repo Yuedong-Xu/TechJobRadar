@@ -5,11 +5,17 @@ from techjobradar.connectors.base import Connector
 from techjobradar.connectors.greenhouse import GreenhouseConnector
 from techjobradar.connectors.lever import LeverConnector
 from techjobradar.connectors.simplify import SimplifyConnector
+from techjobradar.connectors.workable import WorkableConnector
 
 # The ATS job boards discovery probes, by name, in the order it tries them.
 ATS_CONNECTORS: dict[str, Connector] = {
     connector.source: connector
-    for connector in (GreenhouseConnector(), LeverConnector(), AshbyConnector())
+    for connector in (
+        GreenhouseConnector(),
+        LeverConnector(),
+        AshbyConnector(),
+        WorkableConnector(),
+    )
 }
 
 # Every source fetch and load read. simplify is a list of postings, not a board a company

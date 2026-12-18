@@ -126,7 +126,9 @@ def test_bad_watchlist_entries_are_reported_and_the_rest_kept(tmp_path: Path) ->
     assert [(board.source, board.token) for board in boards] == [("greenhouse", "acme")]
     reasons = {problem.where: problem.reason for problem in problems}
     assert reasons == {
-        "entry 2": "source: Input should be 'greenhouse', 'lever', 'ashby' or 'simplify'",
+        "entry 2": (
+            "source: Input should be 'greenhouse', 'lever', 'ashby', 'workable' or 'simplify'"
+        ),
         "entry 3": "token: String should match pattern '^[A-Za-z0-9][A-Za-z0-9._-]*$'",
         "entry 4": "token: Field required",
         "entry 5": "duplicate board greenhouse/ACME",

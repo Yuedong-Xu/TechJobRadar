@@ -8,7 +8,7 @@ CONDA_ENV := techjobradar
 # another Node ahead of it. Runs in frontend/.
 NPM = PATH="$(CONDA_PREFIX)/bin:$$PATH" npm --prefix frontend
 
-.PHONY: setup db-up db-down db-migrate api web web-check check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy deploy-web create-functions create-alarms database-url upload-config
+.PHONY: setup db-up db-down db-migrate api web web-check check-counts discover api-samples fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy deploy-web create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -36,6 +36,11 @@ db-migrate:
 # Find job boards from every seed source (seeds.yaml, seed_links.txt, SimplifyJobs, yc-oss); writes data/discovery/.
 discover:
 	$(PYTHON) -m techjobradar.cli discover
+
+# Call each job-board API once for a real board and once for a missing one; saves to data/samples/.
+api-samples:
+	@[ -n "$(TJR_CONTACT_EMAIL)" ] || { echo "Set TJR_CONTACT_EMAIL in .env first."; exit 1; }
+	@sh scripts/api_samples.sh "$(TJR_CONTACT_EMAIL)"  # @: don't print the email
 
 # Fetch every board in config/watchlist.yaml once; raw responses go to data/raw/, logs to data/logs/.
 fetch:

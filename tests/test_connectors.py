@@ -5,6 +5,7 @@ for the APIs, so no real network is used, and sleep=waits.append records retry w
 instead of really waiting.
 """
 
+import copy
 import json
 from datetime import UTC
 from pathlib import Path
@@ -20,6 +21,7 @@ from techjobradar.connectors.greenhouse import GreenhouseConnector
 from techjobradar.connectors.http_client import MAX_RETRIES
 from techjobradar.connectors.lever import LeverConnector
 from techjobradar.connectors.simplify import SimplifyConnector
+from techjobradar.connectors.workable import WorkableConnector
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOKEN = "example-board"
@@ -28,6 +30,7 @@ CONNECTORS = [
     pytest.param(GreenhouseConnector(), id="greenhouse"),
     pytest.param(LeverConnector(), id="lever"),
     pytest.param(AshbyConnector(), id="ashby"),
+    pytest.param(WorkableConnector(), id="workable"),
     pytest.param(SimplifyConnector(), id="simplify"),
 ]
 
@@ -36,6 +39,8 @@ SAVED = {
     "greenhouse": ("greenhouse/jobs.json", "greenhouse/not_found.json", 3),
     "lever": ("lever/postings.json", "lever/not_found.json", 3),
     "ashby": ("ashby/job_board.json", "ashby/not_found.txt", 2),
+    # 5 entries, 4 jobs: one job is listed once for each of its two places.
+    "workable": ("workable/widget.json", "workable/not_found.txt", 4),
     # 4 postings, 2 kept: one is closed and one is on Greenhouse (fetched directly).
     "simplify": ("simplify/listings.json", "simplify/not_found.txt", 2),
 }
@@ -45,6 +50,7 @@ EMPTY_BOARDS: dict[str, Any] = {
     "greenhouse": {"jobs": [], "meta": {"total": 0}},
     "lever": [],
     "ashby": {"apiVersion": "1", "jobs": []},
+    "workable": {"name": "Acme", "description": "", "jobs": []},
     "simplify": [],
 }
 
@@ -56,6 +62,7 @@ EXPECTED_URLS = {
     ),
     "lever": "https://api.lever.co/v0/postings/acme?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true",
+    "workable": "https://apply.workable.com/api/v1/widget/accounts/acme?details=true",
     "simplify": (
         "https://raw.githubusercontent.com/SimplifyJobs/acme/dev/.github/scripts/listings.json"
     ),
@@ -266,6 +273,49 @@ def test_simplify_more_than_half_broken_is_a_format_change() -> None:
 
     with pytest.raises(ValueError, match="'title' is missing or not a str in 3 of 4"):
         SimplifyConnector().extract_jobs(postings)
+
+
+# --- workable: a job listed once per location becomes one job ---
+
+
+def _saved_widget() -> dict[str, Any]:
+    """Return the saved Workable response: Genetec's jobs, as the API sent them."""
+    return json.loads((FIXTURES / "workable/widget.json").read_text(encoding="utf-8"))
+
+
+def test_workable_joins_a_job_listed_once_for_each_place() -> None:
+    jobs = WorkableConnector().extract_jobs(_saved_widget())
+
+    # Four jobs, in the order the API first lists them; the Boston and Hartford entries share
+    # a shortcode, so they are one job that keeps both places.
+    assert [job["shortcode"] for job in jobs] == [
+        "54A244302B",
+        "7C7D011B1A",
+        "CB353D4964",
+        "796B7C5211",
+    ]
+    assert [place["city"] for place in jobs[1]["locations"]] == ["Boston", "Hartford"]
+    assert [place["city"] for place in jobs[2]["locations"]] == ["Toronto"]
+
+
+def test_workable_leaves_the_saved_payload_as_it_came() -> None:
+    payload = _saved_widget()
+    before = copy.deepcopy(payload)
+
+    WorkableConnector().extract_jobs(payload)
+
+    assert payload == before  # the raw file must hold what the API sent, not our joined jobs
+
+
+def test_workable_passes_on_a_job_without_a_shortcode() -> None:
+    nameless = {"title": "Data Engineer", "locations": []}
+    payload = {"name": "Acme", "jobs": [nameless, {"shortcode": "A1", "title": "Analyst"}]}
+
+    jobs = WorkableConnector().extract_jobs(payload)
+
+    # Kept as it is, not dropped: the loader skips a job without an id and logs why (rule 8).
+    assert jobs[0] == nameless
+    assert len(jobs) == 2
 
 
 # --- classify, the status rule ---
