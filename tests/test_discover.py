@@ -62,7 +62,7 @@ def test_boards_to_review_can_be_pasted_into_the_watchlist(tmp_path: Path) -> No
 
 
 def test_seeds_without_a_board_and_failed_checks_are_listed() -> None:
-    workday_note = "careers_url is a workday site, which isn't supported yet"
+    workday_note = "careers_url is on workday, which isn't supported yet"
     reports = [
         SeedReport(Seed(group="banks", name="Acme Bank"), note=workday_note),
         SeedReport(Seed(group="tech", name="Nobody"), tried=["greenhouse/nobody", "lever/nobody"]),

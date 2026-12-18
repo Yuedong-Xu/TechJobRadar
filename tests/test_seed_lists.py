@@ -161,7 +161,7 @@ def test_each_board_link_is_a_seed_and_each_other_line_a_problem(tmp_path: Path)
     ]
     assert {problem.where: problem.reason for problem in problems} == {
         "line 6": "same board as line 2",
-        "line 7": "a workday link, which isn't supported yet",
+        "line 7": "a link to workday, which isn't supported yet",
         # No space before "#", so "#jobs" is part of the link, not a note.
         "line 8": "not a link to a job board we know",
         "line 9": "not a link to a job board we know",

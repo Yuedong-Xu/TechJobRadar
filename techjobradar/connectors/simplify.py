@@ -1,8 +1,11 @@
-"""SimplifyJobs lists as a job source, for their Workday postings. See docs/sources.md.
+"""SimplifyJobs lists as a job source, for the job-board systems we don't fetch. See
+docs/sources.md.
 
 Workday's terms forbid fetching its career sites (PLAN.md, "Workday through SimplifyJobs"),
-so the Workday postings come from the SimplifyJobs listings.json files on GitHub instead.
-One list is one board: the token is the repo name, such as "New-Grad-Positions".
+and other systems, such as SmartRecruiters, don't allow it or need a key, so their postings
+come from the SimplifyJobs listings.json files on GitHub instead (PLAN.md, "Other systems
+through SimplifyJobs"). No request goes to those systems. One list is one board: the token
+is the repo name, such as "New-Grad-Positions".
 
 The file has no documented schema and can change without notice, so extract_jobs checks
 the fields TechJobRadar reads before using any posting (check_format below).
@@ -15,11 +18,6 @@ from techjobradar.connectors.base import Connector
 from techjobradar.discovery.links import parse_board_link
 
 logger = logging.getLogger(__name__)
-
-# The ATSs whose postings are kept. Greenhouse, Lever, Ashby and Workable are left out on
-# purpose: those boards are fetched directly, so keeping them here would load each posting
-# twice.
-KEPT_SYSTEMS = frozenset({"workday"})
 
 # Every field TechJobRadar reads from a posting, and the type it must have. A field that
 # is renamed or changes type would otherwise fail quietly: a renamed "locations" would make
@@ -42,7 +40,7 @@ FORMAT_CHANGE_SHARE = 0.5
 
 
 class SimplifyConnector(Connector):
-    """Lists the open Workday postings in one SimplifyJobs list."""
+    """Lists the open postings in one SimplifyJobs list that are on systems we don't fetch."""
 
     source = "simplify"
 
@@ -51,7 +49,7 @@ class SimplifyConnector(Connector):
         return f"https://raw.githubusercontent.com/SimplifyJobs/{token}/dev/.github/scripts/listings.json"
 
     def extract_jobs(self, payload: Any) -> Any:
-        """Return the postings that are well formed, open, shown on the list and on a kept ATS.
+        """Return the well-formed, open, shown postings on systems we don't fetch (_is_kept).
 
         Raises ValueError or TypeError if the file's format changed (check_format); the base
         class turns that into a failed fetch, which makes the run exit with 1.
@@ -96,8 +94,18 @@ def check_format(payload: Any) -> set[int]:
 
 
 def _is_kept(posting: dict[str, Any]) -> bool:
-    """Return True for an open, visible posting whose link is on a kept ATS."""
+    """Return True for an open, visible posting on a job-board system we know but don't fetch.
+
+    Those are the unsupported systems in discovery/links.py: Workday, SmartRecruiters, iCIMS
+    and others. Left out:
+    - postings on Greenhouse, Lever, Ashby and Workable, whose boards are fetched directly:
+      keeping them here would load each posting twice;
+    - links to a company's own site, such as amazon.jobs, or to no system we know: the site
+      may front a board we fetch directly, as stripe.com fronts Stripe's Greenhouse board.
+    So each posting comes from one place. When a system becomes supported, its postings
+    leave the lists' boards with no change here.
+    """
     if not (posting["active"] and posting["is_visible"]):
         return False
     link = parse_board_link(posting["url"])
-    return link is not None and link.source in KEPT_SYSTEMS
+    return link is not None and not link.supported

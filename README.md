@@ -9,25 +9,27 @@ there are hundreds of them. It is also a project to learn data engineering on AW
 
 ## What's real
 
-As of 2026-12-09:
+As of 2026-12-18:
 
-- **411 job boards** tracked, found by a discovery job over 2,053 seed companies
-  (`docs/sources.md`); about **40,000 open postings**.
-- **Workday postings** through the SimplifyJobs lists (Step 7, about 2,500 open): Workday's
-  terms forbid fetching its sites, so no request goes to Workday. A change in the lists'
-  format fails the fetch instead of loading nothing.
+- **450 job boards** tracked, found by a discovery job over 2,324 seed companies
+  (`docs/sources.md`), plus the two SimplifyJobs lists; about **46,000 open postings**.
+- **Postings on systems it doesn't fetch**, through the SimplifyJobs lists (about 4,400 open):
+  Workday (its terms forbid fetching its sites), SmartRecruiters, iCIMS, Oracle and 21
+  others. No request goes to those systems. A change in the lists' format fails the fetch
+  instead of loading nothing.
 - **Runs hourly on AWS** with no laptop involved: fetch, load into RDS, alert.
 - **Alerts on Telegram**, each posting at most once, for postings that match my rules.
-- **Alarm emails** for crashes, failed boards, suspicious empties, and silence (no successful
-  load in 3 hours). A forced failure was tested.
+- **Alarm emails** for crashes, failed boards, suspicious empties, a fetch close to Lambda's
+  time limit, and silence (no successful load in 3 hours). A forced failure was tested.
 - **A live dashboard** at https://d20wxwtekqqf15.cloudfront.net: the open postings with
-  filters, simple market counts and each board's health. Its numbers match a hand-written
-  query on RDS.
-- 500+ tests, run in CI; every load is idempotent and tested as such.
+  filters, simple market counts, the intern and co-op market of the GTA, Ontario and Canada,
+  and each board's health. Its numbers match a hand-written query on RDS.
+- 770+ tests, run in CI; every load is idempotent and tested as such.
 
-Step 10 (in progress) adds Workable. SmartRecruiters, Recruitee, Breezy, BambooHR and JazzHR
-were checked and left out: their terms, robots.txt or keys don't allow it, or they hold none
-of my target companies (`docs/sources.md`).
+All ten steps in PLAN.md are done. SmartRecruiters, Recruitee, Breezy, Personio, BambooHR and
+JazzHR were checked and are not fetched: their terms, robots.txt or keys don't allow it, or
+they hold none of my target companies (`docs/sources.md`). Their postings in the SimplifyJobs
+lists, where there are any, come through the lists instead.
 The plan and every decision are in [PLAN.md](PLAN.md).
 
 ## Architecture
@@ -53,7 +55,7 @@ The plan and every decision are in [PLAN.md](PLAN.md).
   │  Lambda migrate (by hand)    (no public access)  │
   └──────────────────────────────────────────────────┘
 
-  CloudWatch Logs ─> metric filters ─> 4 alarms ─> SNS ─> email
+  CloudWatch Logs ─> metric filters ─> 5 alarms ─> SNS ─> email
 
   Dashboard: CloudFront ─> S3 (the page) and ─> Lambda api (FastAPI, in the VPC) ─> RDS
 ```

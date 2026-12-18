@@ -244,7 +244,7 @@ def load_seed_links(path: Path = SEED_LINKS_FILE) -> tuple[list[Seed], list[Prob
             problems.append(Problem(where, line, "not a link to a job board we know"))
             continue
         if link.token is None:  # a system we know but don't fetch, such as Workday
-            reason = f"a {link.source} link, which isn't supported yet"
+            reason = f"a link to {link.source}, which isn't supported yet"
             problems.append(Problem(where, line, reason))
             continue
         key = (link.source, link.token.casefold())

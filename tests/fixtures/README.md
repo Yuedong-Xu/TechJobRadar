@@ -14,7 +14,7 @@ Greenhouse, Lever and Ashby on 2026-11-29, Workable on 2026-12-17. The full resp
 | `ashby/not_found.txt` | The same request for the board `techjobradar-no-such-board` | The HTTP 404 body, unchanged. It is plain text, not JSON. |
 | `workable/widget.json` | `GET https://apply.workable.com/api/v1/widget/accounts/genetec-inc?details=true` | 5 of 157 entries (122 jobs): a job in Montreal, a remote job in Toronto, an internship in London, and one job listed twice (Boston and Hartford), which the connector joins into one. |
 | `workable/not_found.txt` | The same request for the account `techjobradar-no-such-board` | The HTTP 404 body, unchanged. It is plain text. |
-| `simplify/listings.json` | `GET https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json` (cached copy of 2026-12-04) | 4 of 18,269 postings, unchanged: two open Workday postings (Ottawa and Pennsylvania), one closed Workday posting, and one open Greenhouse posting. The connector keeps the first two. |
+| `simplify/listings.json` | `GET https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json` (cached copy of 2026-12-04) | 4 of 18,269 postings, unchanged: two open Workday postings (Ottawa and Pennsylvania), one closed Workday posting, and one open posting on Greenhouse's EU instance. The connector keeps the three open ones: Greenhouse's EU instance isn't fetched directly. |
 | `simplify/not_found.txt` | The same request for the repo `techjobradar-no-such-board`, 2026-12-04 | The HTTP 404 body, unchanged. It is plain text. |
 
 ## What was changed

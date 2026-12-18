@@ -19,7 +19,9 @@ A source is added only if all of these hold (CLAUDE.md hard rule 5). Write the r
 - **robots.txt allows it** on the API's host, not just the website. It counts as part of the
   terms (SmartRecruiters' API host allows only LinkedIn's crawler).
 - **It's worth it.** Count its boards in the SimplifyJobs lists and how many ever had a posting
-  in Canada (`data/discovery/lists/`). Personio passed every check and had none.
+  in Canada (`data/discovery/lists/`). Personio passed every check and had none. If the
+  lists' postings on it are already loaded through `simplify` (it is in `UNSUPPORTED_HOSTS`
+  or `UNSUPPORTED_DOMAINS`), a connector adds only the postings the lists leave out.
 
 Use a generic User-Agent for these checks, not the contact email.
 
@@ -40,7 +42,10 @@ Use a generic User-Agent for these checks, not the contact email.
 ## 2. Links → boards (`techjobradar/discovery/links.py`)
 
 - `SUPPORTED_HOSTS`: the job site's host → the source name. Remove it from
-  `UNSUPPORTED_HOSTS` if it was there.
+  `UNSUPPORTED_HOSTS` or `UNSUPPORTED_DOMAINS` if it was there. The simplify connector loads
+  the SimplifyJobs lists' postings on every unsupported system, so from the next run it
+  stops loading this one's: they close on the list boards after two runs, and the new
+  boards open them as new rows, so each matching one is alerted once more.
 - `BOARD_URLS`: the board page for a token, for the candidates file.
 - `NOT_A_BOARD`: first path segments that aren't a company (Workable's `/j/` short links,
   `/api/`).

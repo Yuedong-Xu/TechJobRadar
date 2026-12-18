@@ -41,8 +41,9 @@ SAVED = {
     "ashby": ("ashby/job_board.json", "ashby/not_found.txt", 2),
     # 5 entries, 4 jobs: one job is listed once for each of its two places.
     "workable": ("workable/widget.json", "workable/not_found.txt", 4),
-    # 4 postings, 2 kept: one is closed and one is on Greenhouse (fetched directly).
-    "simplify": ("simplify/listings.json", "simplify/not_found.txt", 2),
+    # 4 postings, 3 kept: one is closed. The one on Greenhouse is on its EU instance, which
+    # isn't fetched directly, so it is kept with the two Workday postings.
+    "simplify": ("simplify/listings.json", "simplify/not_found.txt", 3),
 }
 
 # An existing board with no open jobs. Written by hand: no empty board was sampled.
@@ -199,14 +200,37 @@ def _posting(**changes: Any) -> dict[str, Any]:
     [
         ({}, True),
         ({"url": "https://wd5.myworkdaysite.com/recruiting/acme/careers/job/R1"}, True),
+        ({"url": "https://jobs.smartrecruiters.com/Acme/744000012345678-data-analyst"}, True),
+        ({"url": "https://careers-acme.icims.com/jobs/48349/job"}, True),
+        ({"url": "https://job-boards.eu.greenhouse.io/acme/jobs/1"}, True),  # EU: not fetched
         ({"active": False}, False),  # closed: SimplifyJobs keeps closed postings in the file
         ({"is_visible": False}, False),  # hidden from the list
-        ({"url": "https://job-boards.greenhouse.io/acme/jobs/1"}, False),  # fetched directly
-        ({"url": "https://acme.com/careers/1"}, False),  # a system we don't recognise
+        # Fetched directly: keeping these would load each posting twice.
+        ({"url": "https://job-boards.greenhouse.io/acme/jobs/1"}, False),
+        ({"url": "https://jobs.lever.co/acme/6ed76ce8-4156-4b60"}, False),
+        ({"url": "https://jobs.ashbyhq.com/acme/1b2c3d4e"}, False),
+        ({"url": "https://apply.workable.com/acme/j/0E7B5F4B21/"}, False),
+        # A company's own site may front a board we fetch directly (stripe.com: Greenhouse).
+        ({"url": "https://acme.com/careers/1"}, False),
     ],
-    ids=["workday", "workday_site", "closed", "hidden", "greenhouse", "unknown"],
+    ids=[
+        "workday",
+        "workday_site",
+        "smartrecruiters",
+        "icims",
+        "greenhouse_eu",
+        "closed",
+        "hidden",
+        "greenhouse",
+        "lever",
+        "ashby",
+        "workable",
+        "own_site",
+    ],
 )
-def test_simplify_keeps_open_visible_workday_postings(changes: dict[str, Any], kept: bool) -> None:
+def test_simplify_keeps_open_visible_postings_on_systems_not_fetched(
+    changes: dict[str, Any], kept: bool
+) -> None:
     posting = _posting(**changes)
     assert SimplifyConnector().extract_jobs([posting]) == ([posting] if kept else [])
 
