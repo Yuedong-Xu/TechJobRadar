@@ -5,6 +5,7 @@ RDS, which the laptop can't reach) run it through these functions, so every copy
 is the same file.
 """
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +28,17 @@ def read_checks(path: Path = CHECKS_FILE) -> dict[str, str]:
 
 
 def run_checks(conn: psycopg.Connection, path: Path = CHECKS_FILE) -> dict[str, list[list[Any]]]:
-    """Run every check and return {name: its rows}, each row a list, ready for JSON."""
+    """Run every check and return {name: its rows}, each row a list, ready for JSON.
+
+    PostgreSQL's numeric comes back as Decimal, which json.dumps refuses; a median such as
+    25.75 becomes a float. (The first run on RDS with intern pay crashed on exactly that.)
+    """
     return {
-        name: [list(row) for row in conn.execute(query).fetchall()]
+        name: [[_json_ready(value) for value in row] for row in conn.execute(query).fetchall()]
         for name, query in read_checks(path).items()
     }
+
+
+def _json_ready(value: Any) -> Any:
+    """Return value as JSON can hold it: a Decimal becomes a float, anything else stays."""
+    return float(value) if isinstance(value, Decimal) else value
