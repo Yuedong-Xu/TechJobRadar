@@ -29,7 +29,7 @@ HEADER = """\
 #                    {recheck_days} days.
 #   already_watched  in config/watchlist.yaml already.
 # The text after # helps you check a board: its jobs, how many are in Canada, example
-# locations, and the company name it shows (Greenhouse only).
+# locations, and the company name it shows (Greenhouse and Workable only).
 """
 
 AUTO_HEADER = """\

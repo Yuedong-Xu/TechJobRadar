@@ -4,16 +4,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from techjobradar.config import Seed
-from techjobradar.connectors import ATS_CONNECTORS
-from techjobradar.discovery.probe import Board, SeedReport
+from techjobradar.discovery.probe import Board, SeedReport, guessed_ats
 from techjobradar.discovery.progress import RECHECK_AFTER_DAYS, load_probed, save_probed
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 
 
 def on_every_ats(token: str) -> list[str]:
-    """What a probe by name tries: the token on every ATS discovery supports."""
-    return [f"{source}/{token}" for source in ATS_CONNECTORS]
+    """What a probe by name tries: the token on every ATS that names are tried on."""
+    return [f"{source}/{token}" for source in guessed_ats()]
 
 
 FOUND = SeedReport(
@@ -63,17 +62,27 @@ def test_failed_and_old_probes_are_probed_again(tmp_path: Path) -> None:
 
 def test_a_seed_probed_by_name_before_an_ats_was_added_is_probed_again(tmp_path: Path) -> None:
     path = tmp_path / "probed.jsonl"
-    # As the real history had for 140 seeds: tried on three ATSs, before Workable was added.
-    before = SeedReport(
-        Seed(group="g", name="Acme"),
-        tried=["greenhouse/acme", "lever/acme", "lever/acme-corp", "ashby/acme"],
-    )
+    # As if Ashby had been added after this probe: it never looked there.
+    before = SeedReport(Seed(group="g", name="Acme"), tried=["greenhouse/acme", "lever/acme"])
     since = SeedReport(Seed(group="g", name="Beta"), tried=on_every_ats("beta"))
 
     save_probed(path, "name:acme", before, probed_at=NOW)
     save_probed(path, "name:beta", since, probed_at=NOW)
 
     assert load_probed(path, now=NOW) == {"name:beta": since}
+
+
+def test_a_links_only_ats_added_since_needs_no_new_probe(tmp_path: Path) -> None:
+    path = tmp_path / "probed.jsonl"
+    # The real history's 140 name seeds were tried on these three before Workable was added.
+    # Workable boards come from links only, so these probes are complete.
+    before_workable = SeedReport(
+        Seed(group="g", name="Acme"), tried=["greenhouse/acme", "lever/acme", "ashby/acme"]
+    )
+
+    save_probed(path, "name:acme", before_workable, probed_at=NOW)
+
+    assert load_probed(path, now=NOW) == {"name:acme": before_workable}
 
 
 def test_a_board_link_or_a_note_needs_no_other_ats(tmp_path: Path) -> None:

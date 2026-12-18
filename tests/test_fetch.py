@@ -11,7 +11,7 @@ from techjobradar import cli
 from techjobradar.connectors import CONNECTORS
 from techjobradar.connectors.base import FetchResult
 from techjobradar.connectors.landing import read_landed
-from techjobradar.discovery.probe import Throttle
+from techjobradar.discovery.probe import NOT_TRIED, Throttle
 from techjobradar.ops.runs import new_run_id
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -141,6 +141,41 @@ def test_an_unexpected_error_on_one_board_is_recorded_and_the_run_goes_on(
 
 
 @pytest.mark.usefixtures("respx_mock")  # any request would fail the test
+def test_an_ats_that_answers_429_is_asked_no_more_in_the_run(
+    tmp_path: Path, respx_mock: respx.MockRouter
+) -> None:
+    watchlist = tmp_path / "watchlist.yaml"
+    watchlist.write_text(
+        "companies:\n"
+        "  - {name: Acme, source: workable, token: acme}\n"
+        "  - {name: Beta, source: workable, token: beta}\n"
+        "  - {name: Gamma, source: greenhouse, token: gamma}\n",
+        encoding="utf-8",
+    )
+    workable = CONNECTORS["workable"]
+    respx_mock.get(workable.list_url("acme")).respond(429, headers={"Retry-After": "0"})
+    not_asked = respx_mock.get(workable.list_url("beta")).respond(200, json={"jobs": []})
+    gamma_url = CONNECTORS["greenhouse"].list_url("gamma")
+    respx_mock.get(gamma_url).respond(200, content=GREENHOUSE_JOBS)
+
+    exit_code = cli.run_fetch(
+        watchlist,
+        tmp_path / "raw",
+        tmp_path / "logs",
+        throttle=Throttle(interval=0),
+        sleep=no_sleep,
+    )
+
+    assert exit_code == 1  # two boards failed: they need a look if it goes on
+    assert not_asked.call_count == 0
+    # Beta is saved as a failed fetch, so the loader closes nothing; other ATSs go on.
+    [beta_file] = (tmp_path / "raw" / "workable" / "beta").glob("*.json.gz")
+    beta = read_landed(beta_file)
+    assert (beta["status"], beta["http_status"], beta["error"]) == ("failed", None, NOT_TRIED)
+    [gamma_file] = (tmp_path / "raw" / "greenhouse" / "gamma").glob("*.json.gz")
+    assert read_landed(gamma_file)["status"] == "success"
+
+
 def test_a_missing_watchlist_says_how_to_create_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

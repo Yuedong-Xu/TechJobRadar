@@ -59,5 +59,5 @@ def test_your_seeds_go_first_then_boards_take_turns_by_ats() -> None:
 
     order = [m.seed.name for m in merge_seeds(sourced, watched=set()).to_probe]
 
-    # Greenhouse, Lever and Ashby take turns while each has boards left.
+    # The ATSs take turns while each has boards left.
     assert order == ["Mine", "g1", "l1", "a1", "g2", "g3", "Yc Co"]

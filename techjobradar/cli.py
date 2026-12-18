@@ -54,7 +54,7 @@ from techjobradar.connectors.http_client import make_client
 from techjobradar.connectors.landing import RAW_DIR, land, read_landed
 from techjobradar.db.connection import connect
 from techjobradar.discovery.approval import judge
-from techjobradar.discovery.probe import SeedReport, Throttle, probe_seed
+from techjobradar.discovery.probe import NOT_TRIED, SeedReport, Throttle, probe_seed
 from techjobradar.discovery.progress import (
     PROBED_NAME,
     RECHECK_AFTER_DAYS,
@@ -339,22 +339,19 @@ def _fetch_and_land(
     """
     connector = CONNECTORS[board.source]
     try:
-        throttle.wait(board.source)
-        result = connector.fetch(client, board.token, sleep=sleep)
+        if board.source in throttle.resting:
+            # The ATS answered 429 earlier in this run. A failed fetch closes nothing, and
+            # the board is fetched again next hour.
+            result = _failed(board, NOT_TRIED)
+        else:
+            throttle.wait(board.source)
+            result = connector.fetch(client, board.token, sleep=sleep)
+            if result.http_status == 429:
+                throttle.rest(board.source)
         raw_file = land(result, run_id, board.name, raw_dir)
     except Exception as error:
         logger.exception("could not fetch or save this board")
-        return FetchResult(
-            source=board.source,
-            token=board.token,
-            url=connector.list_url(board.token),
-            status="failed",
-            http_status=None,
-            job_count=None,
-            payload=None,
-            error=f"{type(error).__name__}: {error}",
-            fetched_at=datetime.now(UTC),
-        )
+        return _failed(board, f"{type(error).__name__}: {error}")
     logger.info(
         "fetched",
         extra={
@@ -366,6 +363,21 @@ def _fetch_and_land(
         },
     )
     return dataclasses.replace(result, payload=None)  # it's saved now; free the memory
+
+
+def _failed(board: WatchedBoard, error: str) -> FetchResult:
+    """Return a failed fetch of board that got no response, saying why."""
+    return FetchResult(
+        source=board.source,
+        token=board.token,
+        url=CONNECTORS[board.source].list_url(board.token),
+        status="failed",
+        http_status=None,
+        job_count=None,
+        payload=None,
+        error=error,
+        fetched_at=datetime.now(UTC),
+    )
 
 
 def _outcome(result: FetchResult) -> str:

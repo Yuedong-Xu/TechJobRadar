@@ -124,6 +124,27 @@ another ATS, update the watchlist and `make upload-config`.
 **Fix:** turn back on what was off. Missed runs need no backfill: the next run fetches every
 open posting again. Only postings that opened and closed inside the gap are never seen.
 
+### tjr-fetch-slow: a fetch took over 12 minutes
+
+**Means:** the hourly fetch is close to Lambda's 15-minute limit (it took 6 to 10 minutes in
+December 2026). At 15 minutes Lambda stops it: `tjr-lambda-errors` fires, the boards not
+reached yet aren't fetched, and no run marker is written, so nothing is loaded that hour.
+
+**Check:**
+1. How long it took: `aws logs tail /aws/lambda/techjobradar-fetch --since 1h` ends with
+   Lambda's `REPORT` line (`Duration: … ms`).
+2. Why: each board's `fetched` line carries its time, so the gaps show which boards or
+   sources were slow. Look for `Retrying … after HTTP 429` lines (a source limiting us:
+   Workable did, in discovery) and for a jump in the board count after `make discover`. A
+   source that still answers 429 after the retries is asked nothing more that hour: its other
+   boards are recorded as failed with "not tried: it answered HTTP 429 earlier in this run",
+   so nothing on them is closed, and they are fetched the next hour.
+
+**Fix:** split the fetch by source, one invocation and schedule per group of sources (the
+fetch handler would take `{"sources": [...]}`; not built yet, as one run still fits). Until
+then, a source that keeps answering 429 can be paced more slowly (`SLOWER_ATS` in
+`techjobradar/discovery/probe.py`), at the cost of a longer fetch.
+
 ## The dashboard
 
 https://d20wxwtekqqf15.cloudfront.net (Step 8; how it is built: `docs/aws-setup.md` §9). It

@@ -2,7 +2,7 @@
 
 ## Project
 
-TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever and Ashby; SmartRecruiters and Workable next), plus the Workday postings in the SimplifyJobs lists (Workday's terms forbid fetching its sites). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
+TechJobRadar is an hourly pipeline on AWS that tracks job postings from public ATS job-board APIs (Greenhouse, Lever, Ashby and Workable; SmartRecruiters and others were checked and left out, `docs/sources.md`), plus the Workday postings in the SimplifyJobs lists (Workday's terms forbid fetching its sites). It keeps each posting's current state in PostgreSQL, alerts me to new matching roles, and shows the open postings with simple counts on a dashboard. **PLAN.md is the source of truth for scope and phases.**
 
 ## About me and how to work with me
 
@@ -42,7 +42,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
 - `make run` — one full local cycle: `make fetch`, then `make load`, then `make alert` (skipped, with a note, if there is no `config/alerts.yaml`)
-- `make discover` — find job boards from every seed source (`config/seeds.yaml`, `config/seed_links.txt`, the SimplifyJobs lists and yc-oss in `config/discovery.yaml`), probe only seeds that are new, failed last time, were last probed over 30 days ago, or were probed by name before an ATS was added (`data/discovery/probed.jsonl`), write the boards that pass the auto-approval rules to `config/watchlist.auto.yaml`, and write the candidates to `data/discovery/` for review
+- `make discover` — find job boards from every seed source (`config/seeds.yaml`, `config/seed_links.txt`, the SimplifyJobs lists and yc-oss in `config/discovery.yaml`), probe only seeds that are new, failed last time, were last probed over 30 days ago, or were probed by name before an ATS that names are tried on was added (`data/discovery/probed.jsonl`; Workable boards come from links only), write the boards that pass the auto-approval rules to `config/watchlist.auto.yaml`, and write the candidates to `data/discovery/` for review
 - `make api-samples` — call each job-board API once for a real board and once for a missing one, with `TJR_CONTACT_EMAIL` from `.env`, and save the responses to `data/samples/` (`scripts/api_samples.sh`; how to use them: `docs/sources.md`, "How to re-check")
 - `make fetch` — fetch every board in `config/watchlist.yaml` and `config/watchlist.auto.yaml` once and save the raw responses to `data/raw/` (JSON logs go to `data/logs/`)
 - `make load` — load every raw file in `data/raw/` not loaded yet into PostgreSQL (`core.companies`, `core.jobs`), oldest run first; exits with 1 on a suspicious empty board or a file that couldn't be loaded
@@ -54,7 +54,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the five Lambdas at it (api once it exists). Changes AWS
 - `make deploy-web` — build the dashboard and publish it to `$TJR_SITE_BUCKET`, then invalidate CloudFront's cache (`$TJR_DISTRIBUTION_ID`). Changes AWS
 - `make create-functions` — create the fetch, load and notify Lambdas once (migrate is created by hand), with log retention; skips functions that exist. Changes AWS
-- `make create-alarms` — create the log metric filters and the four CloudWatch alarms that email the SNS topic `tjr-alarms`; safe to run again. Changes AWS
+- `make create-alarms` — create the log metric filters and the five CloudWatch alarms that email the SNS topic `tjr-alarms`; safe to run again. Changes AWS
 - `make database-url` — set `DATABASE_URL` on the load, migrate and api Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
 - `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
 - `make api` — serve the dashboard's read-only API on http://localhost:8000 from the local database; its documentation is at `/docs`

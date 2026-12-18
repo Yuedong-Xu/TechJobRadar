@@ -25,7 +25,7 @@ TechJobRadar is a personal job-market data platform. Every hour, on AWS, it pull
 | 7 ✅ | Workday: load the Workday postings that the SimplifyJobs lists carry (Workday's terms forbid fetching its sites directly) | Their postings reach the database and the alerts; a change in the lists' format fails loudly | Phase 3 |
 | 8 ✅ | Dashboard: React + FastAPI reading RDS, deployed on AWS, with three pages (Jobs, Market, Health) and simple counts | The live site shows current postings, and its counts match a hand-written query | Phase 3 |
 | 9 ✅ | Intern market: the intern and co-op market of the GTA, Ontario and Canada on an Interns page: role, start term, length, hourly pay, skills, top employers | The live Interns page's numbers match a hand-written query on RDS | Phase 3b |
-| 10 | More sources: SmartRecruiters and Workable | Each new source is added without changing core code | Phase 4 |
+| 10 | More sources: Workable (SmartRecruiters and others checked and left out, `docs/sources.md`) | Each new source is added without changing core code | Phase 4 |
 
 **Workday moves up (decided 2026-11-29).** The rule was: if Step 3 shows many of my target companies on Workday, fetch Workday right after the AWS step. It did. Among the target companies Step 2 couldn't find and whose system is known, Workday is the most common (15 of 34, mostly banks, insurers, pension funds and large tech companies), and in the SimplifyJobs lists Workday carries 3–5 times as many Canadian postings as Greenhouse, Lever and Ashby together. So Workday is Step 7, right after Step 6.
 
@@ -51,8 +51,8 @@ TechJobRadar is a personal job-market data platform. Every hour, on AWS, it pull
 | 1 | Greenhouse Job Board API | Public, no key | `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true`. Add `&pay_transparency=true` for pay ranges: it works on the list endpoint too, although the docs mention it only for single jobs (checked 2026-11-29, see `docs/sources.md`). |
 | 1 | Lever Postings API | Public, no key | `GET https://api.lever.co/v0/postings/{company}?mode=json`. Sites on Lever's EU instance (`api.eu.lever.co`) are out of scope, since the target market is Canada. |
 | 1 | Ashby Job Postings API | Public, no key | `GET https://api.ashbyhq.com/posting-api/job-board/{board_name}?includeCompensation=true` |
-| 4 | SmartRecruiters Posting API | Public, no key | List: `GET https://api.smartrecruiters.com/v1/companies/{company}/postings?limit=100&offset={n}`; detail: `GET .../postings/{id}`. The company ID is the path segment of `jobs.smartrecruiters.com/{company}` and is case-sensitive. An unknown company returns `totalFound: 0`, not a 404. There is no pay field; pay, when stated, is in the description text. |
-| 4 | Workable public jobs endpoint | Public, no key | Confirm the exact endpoint when onboarding and document it in `docs/sources.md`. |
+| 4 | SmartRecruiters Posting API | **Not used** (decided 2026-12-17) | `api.smartrecruiters.com/robots.txt` allows only LinkedIn's crawler, and the docs present the API as a tool for customers' own career sites. As with Workday, robots.txt counts as part of the terms (hard rule 5). Recruitee, Breezy, Personio, BambooHR and JazzHR were checked too and left out: `docs/sources.md`, "Job-board APIs looked at, not used". |
+| 4 | Workable widget API | Public, no key | `GET https://apply.workable.com/api/v1/widget/accounts/{subdomain}?details=true` (the documented `www.workable.com/api/accounts/{subdomain}` redirects there). Descriptions included, no pay. A job open in several places is listed once per place; the connector joins them (`docs/sources.md`). |
 | 1 | YC companies via the yc-oss directory | Public JSON copy of the YC company directory | A seed for the discovery job (§1.1): find YC companies that are hiring, then poll their own ATS board. Work at a Startup itself has no official API; don't scrape it. |
 | 5 | Adzuna API | Free developer key | Aggregator with broader coverage (larger employers); requires cross-source dedup |
 | 3 | Workday postings, through the SimplifyJobs lists | Public JSON file on GitHub (`listings.json`), no key | Workday's terms forbid automated access to its sites and it has no official API (checked 2026-12-04, see `docs/sources.md`), so no request goes to Workday. The lists' Workday postings are loaded as source `simplify`, one board per list. The lists have no licence: use the facts for my own search and never republish the list. |
@@ -79,13 +79,13 @@ The watchlist should grow to a few hundred companies quickly, without copying li
 When several sources name the same board, or the same company for name-only seeds, it is probed once, under the name of the highest source. Boards already in the watchlist are not probed.
 
 **Steps:**
-1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `jobs.smartrecruiters.com/{id}`, `apply.workable.com/{subdomain}`. Links to systems we don't fetch yet (Workday's `*.myworkdayjobs.com`, Lever's EU `jobs.eu.lever.co`) are reported as unsupported, not probed.
-2. For seeds that are only a name, generate a few candidate tokens (lowercase, no spaces, hyphenated) and probe each ATS.
-3. Decide whether a board exists using rules that differ per ATS. In Phase 0, record what each ATS returns for a board that doesn't exist. SmartRecruiters returns `totalFound: 0` instead of a 404, so it needs a second signal before a company counts as found.
+1. Extract (company, ATS, token) from any link that matches a known pattern: `boards.greenhouse.io/{token}`, `job-boards.greenhouse.io/{token}`, `jobs.lever.co/{slug}`, `jobs.ashbyhq.com/{name}`, `apply.workable.com/{subdomain}`. Links to systems we don't fetch (Workday's `*.myworkdayjobs.com`, Lever's EU `jobs.eu.lever.co`, SmartRecruiters) are reported as unsupported, not probed.
+2. For seeds that are only a name, generate a few candidate tokens (lowercase, no spaces, hyphenated) and probe each ATS except Workable, whose boards come only from links: guessed names there mostly found empty accounts, and its rate limit is tight (decided 2026-12-18).
+3. Decide whether a board exists using rules that differ per ATS. In Phase 0, record what each ATS returns for a board that doesn't exist. All four ATSs in use return 404. (SmartRecruiters returns `totalFound: 0` instead, so it would have needed a second signal; it isn't used.)
 4. Write the results to a candidates file in `data/discovery/`, one pasteable line per board with review hints. (The files are the record. A `core.company_candidates` table is added only if a later step needs one.)
 5. Apply the auto-approval rules in `config/discovery.yaml`. A board is approved automatically when it has at least `min_canada_postings` (1) postings in Canada or remote for Canada **and** its token was read from a link, not guessed from a name (`allow_guessed_tokens: false`), because a guessed token can belong to another company with the same name. Approved boards are written to `config/watchlist.auto.yaml` (gitignored, rewritten on every run), which `make fetch` reads together with `config/watchlist.yaml`. The candidates file sorts every board into `auto_approved`, `needs_review`, `no_canada_jobs` or `already_watched`; I approve a board under review by copying its line into `config/watchlist.yaml`. Nothing is rejected automatically.
 
-**Politeness:** probe slowly: at most one request per second per ATS. Probes take turns between the three ATSs, so the bulk run over about 2,000 seeds took 29 minutes. Each probe is saved as soon as it ends (`data/discovery/probed.jsonl`), so a stopped run resumes where it stopped, and later runs probe only seeds that are new, failed last time, were last probed more than 30 days ago, or were probed by name before an ATS was added (such a probe never looked there; Workable in Step 10). Running discovery more often doesn't find more companies; new seeds do.
+**Politeness:** probe slowly: at most one request per second per ATS, and one every five seconds on Workable, whose limit is tighter. An ATS that answers 429 is asked nothing more in that run; the next run probes the seeds it skipped. Probes take turns between the ATSs, so the bulk run over about 2,000 seeds (three ATSs then) took 29 minutes. Each probe is saved as soon as it ends (`data/discovery/probed.jsonl`), so a stopped run resumes where it stopped, and later runs probe only seeds that are new, failed last time, were last probed more than 30 days ago, or were probed by name before an ATS that names are tried on was added (such a probe never looked there; Workable isn't one). Running discovery more often doesn't find more companies; new seeds do.
 
 **Not yet:** there is no way to drop a board approved by rule that came from the SimplifyJobs lists, short of changing the rules. A board from `seed_links.txt` is dropped by commenting out its line. Add an ignore list when one is needed.
 
@@ -181,7 +181,7 @@ Added only when a step needs them:
 ## 4. Pipeline rules
 
 - **Run status per company.** Every fetch records success, empty or failed, in the raw file and the JSON log.
-- **List first, details on demand.** Every hour, call only the list endpoints. Fetch a posting's detail (full description) only when it is new or its list-level fields changed. For SmartRecruiters this turns one request per posting into about one request per hundred postings. Greenhouse, Lever and Ashby already return descriptions and pay in the list response, so they need one request per board per run.
+- **List first, details on demand.** Every hour, call only the list endpoints. Fetch a posting's detail (full description) only when it is new or its list-level fields changed. Greenhouse, Lever, Ashby and Workable already return descriptions (and pay, except Workable) in the list response, so they need one request per board per run.
 - **Closing rule.** A posting is closed only after it is missing from two consecutive *successful* runs of that company. A failed or not_found run never closes anything, and doesn't count. `core.jobs.missed_runs` counts the misses; seeing the posting again resets it.
 - **Suspicious empty.** If a company had five or more open postings and suddenly returns zero:
   - the load logs a warning, reports "Needs a look", exits with 1, and closes nothing;
@@ -197,7 +197,7 @@ Added only when a step needs them:
     - City and province columns wait until a step needs them.
   - Employment type and seniority: derive from structured fields first, then from the title.
 - **Salary, skills, start term, length and role, for internships (Step 9, decided 2026-12-18; Stretch before).** Judged at load from the raw job, like the location facts, since descriptions aren't stored (`techjobradar/normalize/`):
-  - Pay uses the structured compensation fields only (Greenhouse, Lever, Ashby), in whole units with its period; a range that doesn't fit its period is dropped, not guessed. The Interns page converts CAD ranges to hourly under a stated assumption (40 hours a week, 2,080 a year).
+  - Pay uses the structured compensation fields only (Greenhouse, Lever, Ashby; Workable has none), in whole units with its period; a range that doesn't fit its period is dropped, not guessed. The Interns page converts CAD ranges to hourly under a stated assumption (40 hours a week, 2,080 a year).
   - Skills use a word-boundary dictionary of 66 skills in 12 categories; precision on a hand-checked sample of 40 matches was 40/40. Descriptions, and so skills, start terms and lengths, are read only for internship titles: it means nothing for full-time jobs and made each load 20 seconds slower.
   - The role category is read from the title in the `mart` views, so a rule change needs no reload.
 - **Alert rules (`config/alerts.yaml`, built in Step 5; see `docs/alerts.md`).**
@@ -351,9 +351,9 @@ Asked for on 2026-12-18: the dashboard's "where are the jobs" counts don't help 
 
 ### Phase 4 — More sources (Step 10)
 
-**Build:** SmartRecruiters and Workable, onboarded using the `add-source` skill and `docs/adding-a-source.md`.
+**Build:** Workable, onboarded with `docs/adding-a-source.md` and the `add-source` skill. SmartRecruiters, Recruitee, Breezy, Personio, BambooHR and JazzHR were checked first and left out (decided 2026-12-17, `docs/sources.md`): robots.txt or the terms don't allow them, they need a key, or they hold none of my target companies.
 
-**Done when:** both were added without changing core code.
+**Done when:** Workable was added without changing the connector base, the loader, alerts, the API or the dashboard (only per-source code: a connector, a reader and a location branch), and its postings reach the alerts, Market and Interns pages.
 
 ### Phase 5 — Stretch (only if time)
 
@@ -371,7 +371,7 @@ Asked for on 2026-12-18: the dashboard's "where are the jobs" counts don't help 
 
 | Their requirement or deliverable | Where it shows up here |
 |---|---|
-| Connect new partners | Each ATS is a partner; SmartRecruiters and Workable are real onboardings; the discovery job finds new companies to connect |
+| Connect new partners | Each ATS is a partner; Workable is a real onboarding, and SmartRecruiters a real decision not to onboard (robots.txt); the discovery job finds new companies to connect |
 | Standardize transformation logic across partner APIs | One job schema from three or more different JSON shapes |
 | Reusable modules for onboarding | Connector base class, `adding-a-source.md`, `add-source` Claude Code skill |
 | Onboard partners without APIs | YC via directory discovery; Workday (Step 7) |
@@ -408,7 +408,7 @@ techjobradar/
 │   ├── discovery.yaml           # auto-approval rules and the lists discovery reads
 │   └── watchlist.auto.yaml      # boards approved by rule; written by discovery, gitignored
 ├── techjobradar/
-│   ├── connectors/              # greenhouse.py, lever.py, ashby.py, workday.py, smartrecruiters.py, workable.py, base.py
+│   ├── connectors/              # greenhouse.py, lever.py, ashby.py, workable.py, simplify.py, base.py
 │   ├── discovery/               # seed sources, merging, token probing, approval, candidates
 │   ├── normalize/               # location (the Canada check)
 │   ├── load/                    # load raw files into current state; closing rule

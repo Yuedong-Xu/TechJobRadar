@@ -12,8 +12,9 @@ import respx
 
 from techjobradar.config import Seed, Source
 from techjobradar.connectors import ATS_CONNECTORS, CONNECTORS
+from techjobradar.connectors.http_client import MAX_RETRIES
 from techjobradar.discovery.links import BOARD_URLS, SUPPORTED_HOSTS
-from techjobradar.discovery.probe import Board, SeedReport, Throttle, probe_seed
+from techjobradar.discovery.probe import NOT_TRIED, Board, SeedReport, Throttle, probe_seed
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -25,6 +26,11 @@ def url(source: str, token: str) -> str:
 
 def no_sleep(seconds: float) -> None:
     """Stands in for time.sleep, so retries don't really wait."""
+
+
+def linked(name: str, careers_url: str) -> Seed:
+    """Return a seed whose careers_url links to its board."""
+    return Seed.model_validate({"group": "tech", "name": name, "careers_url": careers_url})
 
 
 def probe(seed: Seed, client: httpx.Client) -> SeedReport:
@@ -96,8 +102,7 @@ def test_a_name_is_tried_on_every_ats_until_each_finds_a_board(
     respx_mock.get(url("lever", "acmecorp")).respond(200, content=postings)
     respx_mock.get(url("ashby", "acmecorp")).respond(404)
     respx_mock.get(url("ashby", "acme-corp")).respond(404)
-    respx_mock.get(url("workable", "acmecorp")).respond(404)
-    respx_mock.get(url("workable", "acme-corp")).respond(404)
+    never_guessed = respx_mock.get(url("workable", "acmecorp")).respond(200, json={"jobs": []})
 
     report = probe(Seed(group="tech", name="Acme Corp"), client)
 
@@ -107,9 +112,8 @@ def test_a_name_is_tried_on_every_ats_until_each_finds_a_board(
         "lever/acmecorp",  # found here, so lever/acme-corp is never requested
         "ashby/acmecorp",
         "ashby/acme-corp",
-        "workable/acmecorp",
-        "workable/acme-corp",
     ]
+    assert never_guessed.call_count == 0  # Workable boards come from links only
     assert [(board.source, board.token, board.jobs) for board in report.boards] == [
         ("greenhouse", "acme-corp", 0),  # an empty board still exists
         ("lever", "acmecorp", 3),
@@ -123,7 +127,6 @@ def test_a_failed_request_is_recorded_as_an_error(
     respx_mock.get(url("greenhouse", "acme")).respond(500)
     respx_mock.get(url("lever", "acme")).respond(404)
     respx_mock.get(url("ashby", "acme")).respond(404)
-    respx_mock.get(url("workable", "acme")).respond(404)
 
     report = probe(Seed(group="tech", name="Acme"), client)
 
@@ -148,19 +151,9 @@ def test_boards_come_with_review_hints(client: httpx.Client, respx_mock: respx.M
         "apiVersion": "1",
         "jobs": [{"location": "Remote", "secondaryLocations": [{"location": "Montréal"}]}],
     }
-    # One job, listed once for each place: only the second entry shows it is in Canada too.
-    workable_account = {
-        "name": "Acme",
-        "description": "",
-        "jobs": [
-            {"shortcode": "A1", "locations": [{"city": "Boston", "countryCode": "US"}]},
-            {"shortcode": "A1", "locations": [{"city": "Toronto", "countryCode": "CA"}]},
-        ],
-    }
     respx_mock.get(url("greenhouse", "acme")).respond(200, json=greenhouse_board)
     respx_mock.get(url("lever", "acme")).respond(200, json=lever_postings)
     respx_mock.get(url("ashby", "acme")).respond(200, json=ashby_board)
-    respx_mock.get(url("workable", "acme")).respond(200, json=workable_account)
 
     report = probe(Seed(group="tech", name="Acme"), client)
 
@@ -177,7 +170,27 @@ def test_boards_come_with_review_hints(client: httpx.Client, respx_mock: respx.M
             "lever", "acme", jobs=2, canada_jobs=1, locations=["Remote", "London"], board_name=None
         ),
         Board("ashby", "acme", jobs=1, canada_jobs=1, locations=["Remote"], board_name=None),
-        Board("workable", "acme", jobs=1, canada_jobs=1, locations=["Boston"], board_name=None),
+    ]
+
+
+def test_a_workable_board_comes_from_its_link_with_the_company_name(
+    client: httpx.Client, respx_mock: respx.MockRouter
+) -> None:
+    # One job, listed once for each place: only the second entry shows it is in Canada too.
+    account = {
+        "name": "Acme",
+        "description": "",
+        "jobs": [
+            {"shortcode": "A1", "locations": [{"city": "Boston", "countryCode": "US"}]},
+            {"shortcode": "A1", "locations": [{"city": "Toronto", "countryCode": "CA"}]},
+        ],
+    }
+    respx_mock.get(url("workable", "acme")).respond(200, json=account)
+
+    report = probe(linked("Acme", "https://apply.workable.com/acme/"), client)
+
+    assert report.boards == [
+        Board("workable", "acme", jobs=1, canada_jobs=1, locations=["Boston"], board_name="Acme")
     ]
 
 
@@ -193,3 +206,40 @@ def test_throttle_spaces_requests_to_the_same_ats() -> None:
     throttle.wait("greenhouse")  # long enough ago: no wait
 
     assert clock.slept == [0.75]
+
+
+def test_an_ats_that_answers_429_is_asked_no_more_in_the_run(
+    client: httpx.Client, respx_mock: respx.MockRouter
+) -> None:
+    # Real case (Workable, 2026-12-18): 429 with "Retry-After: 0" while the limit held.
+    limited = respx_mock.get(url("workable", "acme")).respond(429, headers={"Retry-After": "0"})
+    not_asked = respx_mock.get(url("workable", "beta")).respond(404)
+    respx_mock.get(url("greenhouse", "gamma")).respond(200, json={"jobs": [], "meta": {}})
+    throttle = Throttle(interval=0)  # one run: the same throttle for every seed
+
+    def run(name: str, link: str) -> SeedReport:
+        return probe_seed(linked(name, link), client, throttle, sleep=no_sleep)
+
+    acme = run("Acme", "https://apply.workable.com/acme/")
+    beta = run("Beta", "https://apply.workable.com/beta/")
+    gamma = run("Gamma", "https://job-boards.greenhouse.io/gamma")
+
+    assert acme.errors == ["workable/acme: HTTP 429"]
+    assert limited.call_count == MAX_RETRIES + 1  # the client's own retries, then it rests
+    # Workable isn't asked again, and the error gets Beta probed next run.
+    assert (beta.tried, beta.errors) == ([], [f"workable/beta: {NOT_TRIED}"])
+    assert not_asked.call_count == 0
+    assert [board.token for board in gamma.boards] == ["gamma"]  # other ATSs go on
+
+
+def test_workable_gets_a_longer_gap_than_the_other_ats() -> None:
+    clock = FakeClock()
+    throttle = Throttle(clock=clock.time, sleep=clock.sleep)  # each ATS's own gap
+
+    throttle.wait("workable")
+    throttle.wait("greenhouse")
+    clock.now += 2
+    throttle.wait("greenhouse")  # 2 s later: more than Greenhouse's 1 s, no wait
+    throttle.wait("workable")  # 2 s later: Workable needs 5, so wait the other 3
+
+    assert clock.slept == [3]

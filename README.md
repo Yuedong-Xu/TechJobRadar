@@ -1,7 +1,7 @@
 # TechJobRadar
 
 An hourly data pipeline on AWS that tracks tech job postings from the public job-board APIs
-companies use (Greenhouse, Lever and Ashby), keeps each posting's current state in
+companies use (Greenhouse, Lever, Ashby and Workable), keeps each posting's current state in
 PostgreSQL, and sends new postings that match my rules to my phone.
 
 I built it for my own job search: company career pages are where postings appear first, and
@@ -25,7 +25,9 @@ As of 2026-12-09:
   query on RDS.
 - 500+ tests, run in CI; every load is idempotent and tested as such.
 
-Not yet: SmartRecruiters and Workable (Step 9).
+Step 10 (in progress) adds Workable. SmartRecruiters, Recruitee, Breezy, BambooHR and JazzHR
+were checked and left out: their terms, robots.txt or keys don't allow it, or they hold none
+of my target companies (`docs/sources.md`).
 The plan and every decision are in [PLAN.md](PLAN.md).
 
 ## Architecture

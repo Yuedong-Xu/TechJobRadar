@@ -7,8 +7,9 @@ seed it was on. A seed is probed again when:
 - a request in its last probe failed;
 - that probe is older than RECHECK_AFTER_DAYS: a board with no Canadian postings today may
   have some next month;
-- it was probed by name before discovery supported an ATS it supports now: such a probe
-  never looked there (seeds tried on Greenhouse, Lever and Ashby before Workable was added).
+- it was probed by name before an ATS that names are tried on was added: such a probe
+  never looked there. (Workable, added in Step 10, is found from links only, so seeds
+  probed by name before it are complete.)
 
 (CLAUDE.md hard rule 9: after the bulk run, probe only new or changed seeds.)
 """
@@ -19,8 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from techjobradar.config import Seed
-from techjobradar.connectors import ATS_CONNECTORS
-from techjobradar.discovery.probe import Board, SeedReport
+from techjobradar.discovery.probe import Board, SeedReport, guessed_ats
 from techjobradar.discovery.sources import seed_board
 
 PROBED_NAME = "probed.jsonl"
@@ -30,7 +30,8 @@ RECHECK_AFTER_DAYS = 30
 def load_probed(path: Path, *, now: datetime) -> dict[str, SeedReport]:
     """Return the latest probe of each seed key that can be reused: complete and recent.
 
-    Complete means no request failed, and a probe by name tried every ATS supported now.
+    Complete means no request failed, and a probe by name tried every ATS names are tried
+    on now.
     """
     if not path.exists():
         return {}
@@ -63,7 +64,7 @@ def load_probed(path: Path, *, now: datetime) -> dict[str, SeedReport]:
 
 
 def _missed_an_ats(report: SeedReport) -> bool:
-    """Return True if a probe by name didn't try every ATS supported now: one added since.
+    """Return True if a probe by name didn't try every ATS names are tried on now.
 
     A seed that links to a board is checked on that board's ATS alone, and a probe with a note
     tried nothing on purpose (no token, or a system we don't fetch), so neither misses one.
@@ -71,7 +72,7 @@ def _missed_an_ats(report: SeedReport) -> bool:
     if report.note is not None or seed_board(report.seed) is not None:
         return False
     tried = {attempt.split("/", 1)[0] for attempt in report.tried}  # "source/token"
-    return not tried.issuperset(ATS_CONNECTORS)
+    return not tried.issuperset(guessed_ats())
 
 
 def save_probed(path: Path, key: str, report: SeedReport, *, probed_at: datetime) -> None:

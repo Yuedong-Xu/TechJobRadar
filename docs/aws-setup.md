@@ -330,7 +330,7 @@ Nothing is deleted; RDS keeps running and billing until it is stopped or deleted
 
 ```
 Lambda logs ── metric filters ──> TechJobRadar/* metrics ─┐
-AWS/Lambda Errors ───────────────────────────────────────┴─> alarms ──> SNS tjr-alarms ──> email
+AWS/Lambda Errors, Duration ─────────────────────────────┴─> alarms ──> SNS tjr-alarms ──> email
 ```
 
 **SNS topic `tjr-alarms`** (console): Standard (FIFO can't send email), display name
@@ -339,8 +339,8 @@ a KMS key policy that lets CloudWatch publish), one email subscription. The subs
 receives mail after the confirmation link in AWS's first email is clicked.
 
 **Alarms.** `tjr-lambda-errors` was made in the console; the metric filters and the other
-three by `make create-alarms` (`aws/create-alarms.sh`), which also holds the first one so the
-whole set can be rebuilt. Each alarm emails once, when it fires; recovery sends nothing
+four by `make create-alarms` (`aws/create-alarms.sh`), which also holds the first one so the
+whole set can be rebuilt. `tjr-fetch-slow` was added in Step 10 (2026-12-18). Each alarm emails once, when it fires; recovery sends nothing
 (changed 2026-12-05, see below).
 
 | Alarm | Metric | Fires when | Missing data |
@@ -349,8 +349,9 @@ whole set can be rebuilt. Each alarm emails once, when it fires; recovery sends 
 | `tjr-run-needs-a-look` | `RunsNeedingALook`: `"lambda finished"` with `exit_code` 1, any function | ≥ 1 in **2 of the last 3 hours**: a board failed, or an alert wasn't queued or sent, more than once | not breaching |
 | `tjr-suspicious-empty` | `SuspiciousEmpty`: load's `"suspicious empty…"` line | ≥ 1 in either of the last 2 hours | not breaching |
 | `tjr-no-load-3h` | `LoadsFinished`: load's `"lambda finished"`, exit code 0 or 1 | < 1 for 3 hours in a row | **breaching**: when nothing runs, nothing is counted |
+| `tjr-fetch-slow` | `AWS/Lambda` `Duration` of `techjobradar-fetch`, the longest in the hour | > 12 minutes (720,000 ms): Lambda stops it at 15 | not breaching |
 
-- The last alarm is the one that catches silence: a disabled schedule, or a fetch that never
+- `tjr-no-load-3h` is the one that catches silence: a disabled schedule, or a fetch that never
   started, produces no error to count.
 - The filter patterns were checked with `aws logs test-metric-filter` against real log lines
   and edited copies, before the filters were created. JSON patterns skip non-JSON lines, so
@@ -364,7 +365,8 @@ whole set can be rebuilt. Each alarm emails once, when it fires; recovery sends 
   - `LoadsFinished` replaced `LoadsSucceeded`, which counted exit code 0 only. Exit code 1
     means "finished, but something needs a look"; counting only 0 made a suspicious empty
     look like no run at all.
-- Costs nothing: CloudWatch includes 10 alarms and 10 custom metrics a month (4 and 3 used);
+- Costs nothing: CloudWatch includes 10 alarms and 10 custom metrics a month (5 and 3 used;
+  `Duration` is Lambda's own metric, not a custom one);
   SNS includes 1,000 emails.
 - **Rejected for now: a reconciliation alarm** (open postings stored ≠ the count the API
   returned). Nothing computes that count yet; decide after the 3-day unattended run.

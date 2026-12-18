@@ -16,8 +16,9 @@ from techjobradar.discovery.links import parse_board_link
 
 logger = logging.getLogger(__name__)
 
-# The ATSs whose postings are kept. Greenhouse, Lever and Ashby are left out on purpose:
-# those boards are fetched directly, so keeping them here would load each posting twice.
+# The ATSs whose postings are kept. Greenhouse, Lever, Ashby and Workable are left out on
+# purpose: those boards are fetched directly, so keeping them here would load each posting
+# twice.
 KEPT_SYSTEMS = frozenset({"workday"})
 
 # Every field TechJobRadar reads from a posting, and the type it must have. A field that

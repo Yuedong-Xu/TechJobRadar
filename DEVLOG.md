@@ -10,6 +10,16 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 
 ---
 
+## 2026-12-18: Workable's 429s were retried at once, because they said "Retry-After: 0"
+
+- **Symptom:** the first `make discover` with Workable printed `Retrying https://apply.workable.com/... in 0.0 s after HTTP 429` three times per request, and from the 19th seed on, every Workable probe failed with HTTP 429. One request by hand a minute later still got 429.
+- **Cause:** two things together. Discovery spaced requests to each ATS one second apart, and Workable's public endpoint (behind Cloudflare) allows less: it answered 429 after about 25 guesses at one every 2 to 3 seconds. And the HTTP client obeyed `Retry-After` exactly. Workable's 429s say `Retry-After: 0`, so the client retried at once, three times per request, while the limit still held, and so kept it in force.
+- **Fix:** `get_with_retries` treats `Retry-After` as the least it waits, never less than its own backoff with jitter (0.5 to 1 s, then 1 to 2, then 2 to 4). Discover and fetch leave 5 seconds between two Workable requests (`SLOWER_ATS` in `discovery/probe.py`), after one request every 4 seconds for 4 minutes (60 requests) got no 429. That wasn't enough: the next run, started right after the 60, got 429 within its first few Workable requests, so the limit also counts a longer window. So, too: an ATS that still answers 429 after the retries is asked nothing more in that run (`Throttle.rest`, in discover and fetch; the skipped seeds are probed next run, the skipped boards fetched next hour), and names are no longer guessed on Workable (`LINKS_ONLY`; 10 of 18 guesses had found empty accounts). Both runs were stopped at once; their failed probes are probed again on the next run, since a probe with an error is never reused.
+- **How it was found:** watching the first real run's output. One request with curl then showed `HTTP/2 429`, `retry-after: 0`, `server: cloudflare`; the limit lifted about 4 minutes after the last request.
+- **AI-written code involved?** Yes. Claude Code wrote the client's `Retry-After` handling (2026-11-28) and kept one pace for every ATS without measuring Workable's limit before the first bulk run. The lesson: a server's `Retry-After` is a floor, not a promise; and a few slow requests to measure a new source's limit come before any bulk run.
+
+---
+
 ## 2026-12-18: The hand-written check crashed on RDS once it returned a median
 
 - **Symptom:** after deploying Step 9, `aws lambda invoke --function-name techjobradar-api --payload '{"check_counts": true}'` returned `TypeError: Object of type Decimal is not JSON serializable` instead of the checks. The site itself was fine.

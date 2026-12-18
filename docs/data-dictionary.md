@@ -28,7 +28,7 @@ One row per tracked job board. A company with boards on two ATSs has two rows.
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `company_id` | bigint, identity | no | Primary key |
-| `source` | text | no | The ATS: `greenhouse`, `lever` or `ashby`; or `simplify`, a SimplifyJobs list holding many employers' Workday postings |
+| `source` | text | no | The ATS: `greenhouse`, `lever`, `ashby` or `workable` (Step 10); or `simplify`, a SimplifyJobs list holding many employers' Workday postings |
 | `board_token` | text | no | The board's name on its ATS, as last written in the watchlist (for `simplify`, the repo name, such as `Summer2027-Internships`) |
 | `name` | text | no | The company name from the watchlist |
 | `last_run_id` | text | yes | The newest run loaded for this board. A file from that run or an older one is skipped, so loading is idempotent and never goes back in time |
@@ -47,14 +47,14 @@ One row per posting, holding its latest fields.
 |---|---|---|---|
 | `job_id` | bigint, identity | no | Primary key |
 | `company_id` | bigint | no | The board (`core.companies`) |
-| `source_job_id` | text | no | The posting's id on its ATS |
+| `source_job_id` | text | no | The posting's id on its ATS (Workable: the `shortcode`) |
 | `title` | text | no | |
 | `location` | text | yes | Every location the posting names, joined with `"; "` |
 | `department` | text | yes | For `simplify`, SimplifyJobs' job category (`Software`, `AI/ML/Data`, `Hardware`, …) |
-| `employment_type` | text | yes | As the ATS writes it (`FullTime`, `Intern`, …). Greenhouse has no such field |
-| `workplace_type` | text | yes | `remote`, `hybrid` or `onsite`, when the ATS says |
+| `employment_type` | text | yes | As the ATS writes it (`FullTime`, `Intern`, `Full-time`, …). Greenhouse has no such field |
+| `workplace_type` | text | yes | `remote`, `hybrid` or `onsite`, when the ATS says. Workable says only whether a job is remote, so its postings are `remote` or NULL |
 | `url` | text | yes | The posting's page on the company's board. The app links here instead of showing the description (CLAUDE.md rule 6) |
-| `posted_at` | timestamptz | yes | The ATS's own date (Ashby: when last published) |
+| `posted_at` | timestamptz | yes | The ATS's own date (Ashby: when last published). Workable gives a day only, stored as midnight UTC: show it as a UTC date |
 | `status` | text | no | `open` or `closed` |
 | `first_seen_at` | timestamptz | no | Fetch time of the first run that saw it |
 | `last_seen_at` | timestamptz | no | Fetch time of the latest run that saw it |
@@ -76,7 +76,7 @@ One row per posting, holding its latest fields.
 - Check: `(status = 'closed') = (closed_at IS NOT NULL)`.
 - `in_canada`, `in_ontario` and `remote` are judged at load from **every** location field of
   the raw job (`techjobradar/normalize/location.py`), including fields `location` leaves out
-  (Greenhouse offices, Ashby addresses). They can't be rebuilt from `location` later. NULL
+  (Greenhouse offices, Ashby addresses, every Workable place). They can't be rebuilt from `location` later. NULL
   means the board hasn't loaded since migration 0003.
 - A closed posting that comes back is **reopened**: `status` returns to `open`, `closed_at`
   to NULL, `missed_runs` to 0. `first_seen_at` keeps its first value.
