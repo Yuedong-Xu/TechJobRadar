@@ -23,7 +23,7 @@ Real problems hit while building TechJobRadar, newest first. Each entry records:
 - **Fix:**
   - The auto watchlist is read back as the lowest-priority seed source, so an approved board is judged again on every run and stays while it passes the rules. It leaves only in three cases: a complete probe finds no postings in Canada or no board, it is ignored, or it moves to `config/watchlist.yaml`.
   - A probe in which a request failed no longer replaces the seed's last complete probe (`load_last_complete`), so a failed check changes no verdict. The seed is still listed under `check_again`, and the run still exits with 1.
-  - The six boards had already left the file, so the new source couldn't see them. Their six lines were put back from a copy of the file made before Step 10's run, and `make discover` judged them again from their probes of 2026-11-30, with no new request. All six pass, so 422 boards are approved by rule (the 422nd is FLO EV Charging, newly found).
+  - The six boards had already left the file, so the new source couldn't see them. Their six lines were put back from a copy of the file made before Step 10's run, and `make discover` judged them again from their probes of 2026-11-30, with no new request. All six pass, so 422 boards are approved by rule (the 422nd is FLO EV Charging, newly found). After `make upload-config` (21:42 UTC), the 22:00 UTC run fetched all six again, and Health showed no stale board.
 - **How it was found:**
   - The post-deploy check of the change that loads every system we don't fetch from the SimplifyJobs lists. Health's counts went from `stale: 0` to `stale: 5`.
   - The stale boards were last fetched at 18:03–18:07 UTC, before that deploy, so the deploy wasn't the cause.
