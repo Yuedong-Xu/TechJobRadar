@@ -399,3 +399,92 @@ From 2026-12-04 22:00 UTC to 2026-12-09 01:00 UTC, 99 hours:
   2026-12-06 06:00 UTC. A board that isn't found closes nothing (CLAUDE.md rule 3), so its
   postings stay open in the database until it is dealt with. While it lasts,
   `tjr-run-needs-a-look` stays in ALARM and can't email about a new problem of the same kind.
+
+## 9. The dashboard (Step 8, done 2026-12-18)
+
+```
+viewer ──https──> CloudFront d20wxwtekqqf15.cloudfront.net
+                    ├── /api/*  ──OAC-signed──> Lambda Function URL (IAM auth) ──> techjobradar-api ──> RDS
+                    └── /       ──OAC-signed──> S3 tjr-site-<account> (private)
+```
+
+One domain serves both the page and the API, so the browser needs no CORS. Neither origin is
+reachable without CloudFront: the bucket and the Function URL both answer 403 to anything
+unsigned. Cost: about $0 a month (CloudFront's always-free 1 TB and 10 million requests,
+Lambda's free tier, a few cents of S3). No API Gateway, no custom domain.
+
+Order matters: the migrations went first (`make deploy` just after a load, then migrate, at
+00:27 UTC), because the new loader writes migration 0007's columns.
+
+### Lambda `techjobradar-api`
+
+| Setting | Value | Why |
+|---|---|---|
+| Image | the same `techjobradar` image, CMD `techjobradar.aws.handlers.api` | one image, five entry points; `make deploy` updates it with the rest |
+| Role | `tjr-api-role`: only `AWSLambdaVPCAccessExecutionRole` | logs and VPC network interfaces; no S3, no SSM |
+| Network | the default VPC, its 3 subnets, security group `tjr-lambda-db` | like load: RDS accepts only that group |
+| Memory, timeout | 512 MB, 15 s | a dashboard query takes milliseconds; 15 s stops a stuck request early |
+| Environment | `TJR_PUBLIC=1`, `DATABASE_URL` (from `aws/set-database-url.sh api`) | public mode (techjobradar/api/app.py); the password never leaves SSM and the function |
+| Function URL | auth type `AWS_IAM` | only signed requests: CloudFront's, through its OAC |
+| Logs | `/aws/lambda/techjobradar-api`, 14 days | like the other four |
+
+```
+aws logs create-log-group --log-group-name /aws/lambda/techjobradar-api
+aws logs put-retention-policy --log-group-name /aws/lambda/techjobradar-api --retention-in-days 14
+aws lambda create-function --function-name techjobradar-api --package-type Image \
+    --code ImageUri=<account>.dkr.ecr.ca-central-1.amazonaws.com/techjobradar:<tag> \
+    --image-config Command=techjobradar.aws.handlers.api --architectures arm64 \
+    --role arn:aws:iam::<account>:role/tjr-api-role --memory-size 512 --timeout 15 \
+    --vpc-config SubnetIds=<3 default subnets>,SecurityGroupIds=<tjr-lambda-db> \
+    --environment 'Variables={TJR_PUBLIC=1}'
+aws/set-database-url.sh api
+aws lambda create-function-url-config --function-name techjobradar-api --auth-type AWS_IAM
+```
+
+In zsh, write `${ACCOUNT}:role`, not `$ACCOUNT:role`: zsh reads `:r` as a modifier and drops
+it.
+
+### S3 bucket `tjr-site-<account>`
+
+Its own bucket, not a prefix of the pipeline's bucket: a mistake in its policy can then never
+expose `config/` (the watchlists and alert rules). All four public-access blocks on, default
+encryption (SSE-S3). Its policy lets one principal read: CloudFront, for this distribution only.
+
+```json
+{"Effect": "Allow", "Principal": {"Service": "cloudfront.amazonaws.com"},
+ "Action": "s3:GetObject", "Resource": "arn:aws:s3:::tjr-site-<account>/*",
+ "Condition": {"StringEquals": {"AWS:SourceArn": "arn:aws:cloudfront::<account>:distribution/EOVDVDXC0YCPT"}}}
+```
+
+### CloudFront distribution `EOVDVDXC0YCPT`
+
+| Setting | Value | Why |
+|---|---|---|
+| Origin `site` | the bucket's regional endpoint, OAC `tjr-site-s3` (sign always) | the bucket stays private |
+| Origin `api` | the Function URL's domain, HTTPS only, OAC `tjr-api-lambda` (sign always) | CloudFront signs each request with SigV4; the URL refuses unsigned ones |
+| Default behaviour → `site` | `Managed-CachingOptimized`, compress, redirect HTTP to HTTPS | static files cache at the edge; `make deploy-web` sets each file's Cache-Control |
+| `/api/*` → `api` | `Managed-CachingDisabled`; `Managed-AllViewerExceptHostHeader`; GET and HEAD only | always fresh data; query strings pass through; a Function URL rejects any Host but its own; the API is read-only |
+| Both | `Managed-SecurityHeadersPolicy` | HSTS, nosniff, frame options, at no cost |
+| Default root object | `index.html` | `/` serves the page; the hash (`#/market`) never reaches the server, so no rewrite rules |
+| Price class | `PriceClass_100` (North America and Europe) | the viewers are here; fewer edge locations, same free tier |
+| Certificate | the default `*.cloudfront.net` | free; a custom domain would add Route 53 ($0.50 a month) and a domain |
+
+The Lambda's resource policy allows `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` to
+`cloudfront.amazonaws.com` for this distribution's ARN only; a newly created Function URL needs
+both for OAC.
+
+### Publish and check
+
+```
+make deploy-web      # build, upload (assets cached a year, index.html no-cache), invalidate /*
+aws lambda invoke --function-name techjobradar-api --payload '{"check_counts": true}' \
+    --cli-binary-format raw-in-base64-out out.json && cat out.json
+```
+
+`.env` needs `TJR_SITE_BUCKET=tjr-site-<account>` and `TJR_DISTRIBUTION_ID=EOVDVDXC0YCPT` for
+`make deploy-web`.
+
+First check, 2026-12-18 00:40 UTC: every Market number on the live site matched the
+hand-written queries run on RDS by `{"check_counts": true}` (42,262 open postings, 3,800 new
+this week, the top 20, the regions and the workplace types). Direct requests to the bucket and
+to the Function URL answered 403; `for_me` answered 403 on the public site.
