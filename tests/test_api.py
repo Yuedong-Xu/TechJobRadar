@@ -14,7 +14,15 @@ from fastapi.testclient import TestClient
 from techjobradar.api.app import app
 from techjobradar.api.checks import read_checks, run_checks
 from techjobradar.db.connection import connect
-from tests.test_mart import T0, add_board, add_job, add_postings, days_ago, set_fetch
+from tests.test_mart import (
+    T0,
+    add_board,
+    add_intern,
+    add_job,
+    add_postings,
+    days_ago,
+    set_fetch,
+)
 
 
 @pytest.fixture
@@ -242,7 +250,10 @@ def add_bigger_market(db: psycopg.Connection) -> None:
 
 
 def test_the_check_file_has_every_check() -> None:
-    assert set(read_checks()) == {"summary", "top_companies", "regions", "workplaces"}
+    assert set(read_checks()) == {
+        "summary", "top_companies", "regions", "workplaces",
+        "intern_summary", "intern_employers_gta", "intern_pay_ontario", "intern_skills_gta",
+    }  # fmt: skip
 
 
 def test_the_market_matches_the_hand_written_queries(
@@ -336,3 +347,88 @@ def test_the_public_site_says_nothing_about_my_alerts(
     market = api.get("/api/market").json()
     assert (market["for_me"], market["for_me_new_this_week"]) == (None, None)
     assert api.get("/api/jobs?for_me=true").status_code == 403
+
+
+# /api/interns, checked against the hand-written intern queries
+
+
+def add_intern_market(db: psycopg.Connection) -> None:
+    """GTA internships with pay and skills, others in Ottawa and Vancouver, and some noise."""
+    acme, beta = add_board(db, "Acme"), add_board(db, "Beta")
+    for number in range(1, 11):  # 10 paid GTA internships: $20 to $29 an hour
+        add_intern(db, acme, number, "toronto", pay_low=19 + number, pay_high=19 + number,
+                   pay_currency="CAD", pay_period="hour",
+                   skills=["Python", "SQL"] if number <= 6 else [])  # fmt: skip
+    add_intern(db, beta, 1, "ottawa", title="Hardware Engineering Intern", skills=["C++"])
+    add_intern(db, beta, 2, "vancouver", start_term="Summer 2027")
+    add_intern(db, beta, 3, "toronto", title="Software Engineer")  # not an internship
+    simplify = add_board(db, "SimplifyJobs internships", source="simplify")
+    add_intern(db, simplify, 1, "toronto", company_name="TD", start_term="Summer 2027")
+
+
+def test_the_intern_market_matches_the_hand_written_queries(
+    api: TestClient, db: psycopg.Connection
+) -> None:
+    add_intern_market(db)
+    checks = {name: [tuple(row) for row in rows] for name, rows in run_checks(db).items()}
+
+    areas = {
+        key: api.get(f"/api/interns?area={key}").json() for key in ("gta", "ontario", "canada")
+    }
+
+    assert [(body["area"], body["open_postings"]) for body in areas.values()] == checks[
+        "intern_summary"
+    ]
+    gta, ontario = areas["gta"], areas["ontario"]
+    assert [(e["company"], e["open_postings"]) for e in gta["employers"]] == checks[
+        "intern_employers_gta"
+    ]
+    assert [(s["skill"], s["postings"]) for s in gta["skills"]] == checks["intern_skills_gta"]
+    [(paid, median)] = checks["intern_pay_ontario"]
+    assert (ontario["pay"]["postings"], ontario["pay"]["median_hourly_cad"]) == (
+        paid,
+        float(median),
+    )
+
+
+def test_the_intern_market_of_the_gta(api: TestClient, db: psycopg.Connection) -> None:
+    add_intern_market(db)
+
+    gta = api.get("/api/interns").json()  # the GTA by default
+
+    assert (gta["area"], gta["open_postings"], gta["with_description"]) == ("GTA", 11, 10)
+    assert gta["pay"] == {"postings": 10, "median_hourly_cad": 24.5,
+                          "p25_hourly_cad": 22.25, "p75_hourly_cad": 26.75}  # fmt: skip
+    assert gta["skills"][0] == {
+        "skill": "Python",
+        "postings": 6,
+        "described_postings": 10,
+        "share": 0.6,
+    }
+    assert len(gta["roles"]) == 7 and len(gta["durations"]) == 5
+    assert [t["term"] for t in gta["terms"]] == ["Summer 2027", "Not stated"]
+
+
+def test_an_unknown_area_is_refused(api: TestClient) -> None:
+    assert api.get("/api/interns?area=waterloo").status_code == 422
+
+
+def test_jobs_can_be_filtered_to_the_gta(api: TestClient, db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    in_toronto = add_intern(db, acme, 1, "toronto")
+    add_intern(db, acme, 2, "ottawa")
+
+    assert found(api, "gta=true") == [in_toronto]
+
+
+def test_the_public_site_shows_the_intern_totals(
+    api: TestClient, db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_intern_market(db)
+    monkeypatch.setenv("TJR_PUBLIC", "1")
+
+    gta = api.get("/api/interns").json()
+
+    # Totals aren't a copy of the SimplifyJobs list, so its posting (TD) counts here.
+    assert gta["open_postings"] == 11
+    assert "TD" in [e["company"] for e in gta["employers"]]

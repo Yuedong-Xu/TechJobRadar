@@ -112,6 +112,7 @@ def get_jobs(
     conn: Conn,
     canada: bool = False,
     ontario: bool = False,
+    gta: bool = False,
     remote: bool = False,
     new: bool = False,
     for_me: bool = False,
@@ -131,6 +132,7 @@ def get_jobs(
     filters = queries.JobFilters(
         canada=canada,
         ontario=ontario,
+        gta=gta,
         remote=remote,
         new=new,
         for_me=for_me,
@@ -186,6 +188,74 @@ def get_market(conn: Conn, rank_companies_by: queries.CompanyRanking = "open") -
     if is_public():
         market.update(for_me=None, for_me_new_this_week=None)
     return Market(**market)
+
+
+class Share(BaseModel):
+    """One category of an intern breakdown: its open postings and share of the area's."""
+
+    open_postings: int
+    share: float | None  # 0 to 1; None: fewer than 10 postings in the area
+
+
+class RoleShare(Share):
+    role: str
+
+
+class TermShare(Share):
+    term: str  # "Summer 2027", or "Not stated"
+
+
+class DurationShare(Share):
+    duration: str  # "4 months" ... "16 months", or "Not stated"
+
+
+class InternEmployer(BaseModel):
+    company: str
+    open_postings: int
+
+
+class SkillShare(BaseModel):
+    """How many postings with a description name a skill, and what share of them that is."""
+
+    skill: str
+    postings: int
+    described_postings: int
+    share: float | None  # None: fewer than 10 postings with a description
+
+
+class InternPay(BaseModel):
+    """Hourly pay in CAD from the postings with a CAD range; None under 10 of them."""
+
+    postings: int
+    median_hourly_cad: float | None
+    p25_hourly_cad: float | None
+    p75_hourly_cad: float | None
+
+
+class Interns(BaseModel):
+    """The intern and co-op market of one area (docs/metrics.md)."""
+
+    area: str  # GTA, Ontario or Canada
+    open_postings: int
+    new_this_week: int
+    with_start_term: int
+    with_duration: int
+    with_cad_pay: int
+    with_description: int
+    pay: InternPay
+    roles: list[RoleShare]
+    terms: list[TermShare]
+    durations: list[DurationShare]
+    employers: list[InternEmployer]
+    skills: list[SkillShare]
+
+
+@app.get("/api/interns")
+def get_interns(conn: Conn, area: queries.AreaKey = "gta") -> Interns:
+    """Open intern and co-op postings in the GTA, Ontario or Canada: roles, start terms, lengths,
+    top 15 employers, hourly pay and top 15 skills. Every number is a total, so the public site
+    shows it all; SimplifyJobs postings count but aren't listed."""
+    return Interns(**queries.interns(conn, area))
 
 
 @app.get("/api/health")

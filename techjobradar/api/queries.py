@@ -23,6 +23,7 @@ Level = Literal["intern_coop", "new_grad"]
 FLAG_CONDITIONS: dict[str, str] = {
     "canada": "in_canada",  # in Canada, or remote and open to Canada
     "ontario": "region = 'Ontario'",  # in Canada and names an Ontario place
+    "gta": "in_gta",  # in the Greater Toronto Area (so also Ontario and Canada)
     "remote": "remote",  # remote anywhere; with canada, remote for Canada
     "new": "is_new",  # new this week (docs/metrics.md)
     "for_me": "for_me",  # matches my alert rules
@@ -48,6 +49,7 @@ class JobFilters:
 
     canada: bool = False
     ontario: bool = False
+    gta: bool = False
     remote: bool = False
     new: bool = False
     for_me: bool = False
@@ -162,3 +164,56 @@ def market(conn: psycopg.Connection, rank_companies_by: CompanyRanking = "open")
         regions = cursor.execute(REGIONS).fetchall()
         workplaces = cursor.execute(WORKPLACES).fetchall()
     return {**summary, "top_companies": top, "regions": regions, "workplaces": workplaces}
+
+
+# The intern market (mart.intern_*, migration 0014). The request names an area by its key; the
+# views name it by its label.
+AREAS: dict[str, str] = {"gta": "GTA", "ontario": "Ontario", "canada": "Canada"}
+AreaKey = Literal["gta", "ontario", "canada"]
+TOP_INTERN_EMPLOYERS = 15
+TOP_SKILLS = 15
+
+INTERN_QUERIES: dict[str, str] = {
+    "summary": """
+        SELECT open_postings, new_this_week, with_start_term, with_duration, with_cad_pay,
+               with_description
+        FROM mart.intern_summary WHERE area = %(area)s
+    """,
+    "pay": """
+        SELECT postings, median_hourly_cad, p25_hourly_cad, p75_hourly_cad
+        FROM mart.intern_pay WHERE area = %(area)s
+    """,
+    "roles": """
+        SELECT role, open_postings, share FROM mart.intern_by_role
+        WHERE area = %(area)s ORDER BY sort_order
+    """,
+    "terms": """
+        SELECT term, open_postings, share FROM mart.intern_by_term
+        WHERE area = %(area)s ORDER BY sort_order
+    """,
+    "durations": """
+        SELECT duration, open_postings, share FROM mart.intern_by_duration
+        WHERE area = %(area)s ORDER BY sort_order
+    """,
+    "employers": """
+        SELECT company, open_postings FROM mart.intern_employers
+        WHERE area = %(area)s ORDER BY open_postings DESC, company LIMIT %(employers)s
+    """,
+    "skills": """
+        SELECT skill, postings, described_postings, share FROM mart.intern_skills
+        WHERE area = %(area)s ORDER BY postings DESC, skill LIMIT %(skills)s
+    """,
+}
+
+
+def interns(conn: psycopg.Connection, area: AreaKey) -> dict[str, Any]:
+    """Return the intern market of one area: every number straight from the mart views."""
+    params = {"area": AREAS[area], "employers": TOP_INTERN_EMPLOYERS, "skills": TOP_SKILLS}
+    with conn.cursor(row_factory=dict_row) as cursor:
+        summary = cursor.execute(INTERN_QUERIES["summary"], params).fetchone() or {}
+        pay = cursor.execute(INTERN_QUERIES["pay"], params).fetchone() or {}
+        lists = {
+            name: cursor.execute(INTERN_QUERIES[name], params).fetchall()
+            for name in ("roles", "terms", "durations", "employers", "skills")
+        }
+    return {"area": AREAS[area], **summary, "pay": pay, **lists}
