@@ -1,7 +1,7 @@
 # Metrics
 
 What every number on the dashboard means, and the rules all of them follow (CLAUDE.md rule
-10, PLAN.md §4.1). Each metric is a view in the `mart` schema (`sql/migrations/0008`–`0010`),
+10, PLAN.md §4.1). Each metric is a view in the `mart` schema (`sql/migrations/0008`–`0014`),
 and the API only reads those views, so the definitions here and in the SQL are the only ones.
 
 All numbers come from the **current postings**: there is no history (PLAN.md §2 decision 3),
@@ -70,6 +70,44 @@ which the Jobs page's Remote filter uses.
 | Remote or not? | Open postings per workplace type, with each type's share | `mart.open_by_workplace` |
 
 Shares are stored from 0 to 1 and shown as percentages.
+
+## The Interns page (Step 9)
+
+Open intern and co-op postings (`is_intern_coop`) in one of three areas, which nest: every GTA
+posting is in Ontario, every Ontario posting in Canada (`mart.intern_*`, migration 0014).
+
+| Term | Definition |
+|---|---|
+| GTA | Names a place in the Greater Toronto Area: Toronto and the regions of Durham, York, Peel and Halton (`core.jobs.in_gta`, `techjobradar/normalize/location.py`). Waterloo, Kitchener, Hamilton and Ottawa count in Ontario only. GTA town names that are also places elsewhere (Burlington, Milton, Markham, Richmond Hill...) count only when the same text says Ontario, ON or Canada |
+| Ontario, Canada | The Market page's regions: Ontario is in Canada and names an Ontario place; Canada is in Canada or remote for Canada |
+| Role | One of 15, read from the title in a fixed order: Data engineering, Machine learning & AI, Data science, Quant, Data & business analysis, Hardware & engineering, IT, cloud & security, Full stack, Mobile, Frontend, Backend, Product management, Design, Software (general), Business & other. A title naming no role falls back to SimplifyJobs' category. Most software titles name no specialty, so "Software (general)" is large |
+| Start term | "Season YYYY": SimplifyJobs' `terms` first, then the title, then a season in the description (not one after "graduating"), then a start month in the description, mapped to Canadian co-op terms (January–April Winter, May–August Summer, September–December Fall) |
+| Length | 4, 8, 12 or 16 months, from the title, else from the description where the number comes with words that make it the internship's ("8-month co-op term", "Duration: 8 months", "for 4 months"). A range ("4 to 8", "8 or 12") counts as its first number |
+| Hourly pay (CAD) | The middle of the structured CAD pay range, per hour: hourly as given, weekly ÷ 40, monthly × 12 ÷ 2,080, yearly ÷ 2,080 (an assumption: 40 hours a week, 52 weeks). Other currencies are left out, not converted. Shown as the median and the quartiles, only from 10 postings with a CAD range |
+| Skills | The dictionary skills (66, `techjobradar/normalize/skills.py`) a description names, as whole words. A skill's share = postings naming it ÷ postings with a description. A category's share = postings naming at least one of its skills ÷ the same denominator; a posting counts once per category |
+
+**Where the facts come from, and how often they exist.** Start terms, lengths and skills are read
+from descriptions, only for internship titles. Pay comes from structured fields only. On the GTA
+data of 2026-12-18 (157 internships): 70% stated a start term, 4% a length, 5% a CAD pay range,
+and 37% had a description (SimplifyJobs postings, most of the GTA's, have none). Each chart says
+how many postings it rests on.
+
+**Pay that is left out.** Greenhouse states no period: its range's title decides ("Hourly Pay
+Range"), else the size (under 500 hourly, from 10,000 yearly, between left out). A range that
+can't be pay for its period is dropped rather than guessed ("1 YEAR" for 40 to 51, seen on
+Ashby). Commission ("On Target Earnings") isn't pay. Pay written only in the description is not
+read.
+
+**Precision checked.** Skills: 40 random matches in Canadian intern descriptions, read in context,
+were all right (2026-12-18). Roles and terms: the rules were refined on the 302 intern titles in
+Canada until a sample of each category read right.
+
+**Known limits.**
+- "Rust-proof" counts as the Rust language: capital-letter rules can't tell them apart.
+- React Native counts as React too (it is built on React).
+- A start month in a title ("(May - August)") isn't read; only seasons are, in titles.
+- Go, R and C are not in the dictionary: they are too often a word or a letter.
+- Headcount isn't published by public board APIs: each posting counts once, however many it hires.
 
 ## Checking the numbers
 

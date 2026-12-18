@@ -99,11 +99,14 @@ every setting. `docs/runbook.md` covers every alarm and the everyday tasks.
 
 ## Dashboard
 
-Three pages over the current postings (Step 8), live at https://d20wxwtekqqf15.cloudfront.net:
+Four pages over the current postings (Steps 8 and 9), live at https://d20wxwtekqqf15.cloudfront.net:
 
 - **Jobs**: open postings with filters (Canada, Ontario, remote, intern / co-op, new grad, new
   this week, matching my alerts, keyword), 50 per page. Each links to the original posting;
   descriptions are never shown.
+- **Interns**: the intern and co-op market of the GTA, Ontario or Canada: role categories,
+  start terms, lengths, hourly pay, every skill asked for by kind, and the employers hiring the
+  most interns. Each chart says how many postings it rests on.
 - **Market**: open postings, new this week and matching my alerts; who is hiring most; where
   the jobs are; remote or not. Every number is defined in `docs/metrics.md`.
 - **Health**: each board's latest fetch, labelled ok, empty, suspicious empty, not found,
