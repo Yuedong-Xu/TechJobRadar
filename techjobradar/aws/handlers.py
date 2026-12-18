@@ -1,4 +1,4 @@
-"""The four Lambda entry points, all in one container image (PLAN.md §2, docs/aws-setup.md).
+"""The five Lambda entry points, all in one container image (PLAN.md §2, docs/aws-setup.md).
 
 Each handler only moves files between S3 and /tmp and calls the same functions `make` runs,
 so the pipeline behaves the same on a laptop and on AWS:
@@ -7,6 +7,7 @@ so the pipeline behaves the same on a laptop and on AWS:
     load    (on runs/, in the VPC):    raw/<run_id>.tar -> run_load -> RDS; queue alerts -> outbox/
     notify  (hourly at :15, outside the VPC): outbox/ -> Telegram -> outbox-sent/
     migrate (by hand, in the VPC):     sql/migrations -> RDS
+    api     (Function URL behind CloudFront, in the VPC): the dashboard's FastAPI app -> RDS
 
 - Every invocation works in a fresh temporary folder: Lambda can reuse /tmp between
   invocations, and a leftover file must never be loaded twice or uploaded with another run.
@@ -19,7 +20,8 @@ so the pipeline behaves the same on a laptop and on AWS:
 Settings come from environment variables set on each function:
 - TJR_BUCKET: the bucket, for every handler but migrate;
 - TJR_CONTACT_EMAIL: fetch, for the User-Agent;
-- DATABASE_URL: load and migrate;
+- DATABASE_URL: load, migrate and api;
+- TJR_PUBLIC=1: api, the public site (techjobradar/api/app.py);
 - TJR_TELEGRAM_CHAT_ID and TJR_TELEGRAM_TOKEN_PARAMETER (the SSM parameter holding the bot
   token): notify.
 """
@@ -40,6 +42,7 @@ from botocore.exceptions import ClientError
 
 from techjobradar.alerts.rules import Matcher
 from techjobradar.alerts.telegram import TelegramChat
+from techjobradar.api.checks import run_checks
 from techjobradar.aws.s3_outbox import S3Outbox
 from techjobradar.cli import deliver_alerts, queue_new_alerts, run_fetch, run_load
 from techjobradar.config import AUTO_WATCHLIST_NAME, load_alert_rules
@@ -54,6 +57,7 @@ WATCHLIST_NAME = "watchlist.yaml"
 ALERTS_NAME = "alerts.yaml"
 
 _token_cache: dict[str, str] = {}  # the bot token, kept while Lambda reuses this process
+_api_adapter: list[Any] = []  # the dashboard app wrapped for Lambda, built on first use
 
 
 # Lambda calls these, as module.function: techjobradar.aws.handlers.fetch and so on.
@@ -80,6 +84,28 @@ def migrate(event: dict[str, Any], context: Any) -> dict[str, Any]:
     applied = run_migrations()
     print(f"Applied {len(applied)} migrations: {', '.join(applied) or 'none'}")
     return _finished("migrate", new_run_id(), 0, applied=applied)
+
+
+def api(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Answer one dashboard request, or run the hand-written check of the Market numbers.
+
+    - A Function URL event (an HTTP request forwarded by CloudFront) goes to the FastAPI app,
+      through Mangum, which turns the event into the request FastAPI expects and its response
+      back into what Lambda returns.
+    - {"check_counts": true}, sent by hand with `aws lambda invoke`, runs sql/check_counts.sql
+      on RDS and prints the rows, to compare with the live page (PLAN.md Step 8's "done when").
+      RDS can't be reached from the laptop, so this is how the check runs there.
+    """
+    if event.get("check_counts"):
+        return check_counts_run()
+    if not _api_adapter:
+        # Imported here, not at the top, so fetch, load and notify don't load FastAPI.
+        from mangum import Mangum
+
+        from techjobradar.api.app import app as dashboard
+
+        _api_adapter.append(Mangum(dashboard, lifespan="off"))
+    return _api_adapter[0](event, context)
 
 
 # The work itself, with S3 passed in so tests can use a fake.
@@ -166,6 +192,15 @@ def notify_run(
     with json_logging(run_id, sys.stdout):
         code = deliver_alerts(S3Outbox(s3, bucket), chat, sleep)
     return _finished("notify", run_id, code)
+
+
+def check_counts_run() -> dict[str, Any]:
+    """Run every query of sql/check_counts.sql on a read-only connection; print and return it."""
+    with connect(autocommit=True, read_only=True) as conn:
+        checks = run_checks(conn)
+    for name, rows in checks.items():
+        print(json.dumps({"check": name, "rows": rows}, default=str))
+    return _finished("api", new_run_id(), 0, checks=checks)
 
 
 def run_id_from_event(event: dict[str, Any]) -> str:

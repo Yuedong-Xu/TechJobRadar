@@ -1,4 +1,4 @@
-# Python build and tool caches
+# Python build and tool caches (dist/ also covers frontend/dist)
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -8,6 +8,9 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .coverage
+
+# The dashboard's npm packages (frontend/package-lock.json pins them)
+node_modules/
 htmlcov/
 
 # OS and personal editor settings

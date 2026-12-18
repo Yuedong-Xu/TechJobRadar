@@ -281,3 +281,72 @@ def test_an_s3_outage_while_queuing_records_nothing(
 
     # Rolled back: the postings stay pending, and the next run queues them.
     assert db.execute("SELECT count(*) FROM ops.alerts_sent").fetchone() == (0,)
+
+
+# api: the dashboard behind a Function URL, and the hand-written check on RDS.
+
+
+def function_url_event(path: str, query: str = "") -> dict[str, Any]:
+    """A GET as a Lambda Function URL delivers it (payload format 2.0), trimmed to what's read."""
+    return {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": path,
+        "rawQueryString": query,
+        "headers": {"host": "abc.lambda-url.ca-central-1.on.aws", "accept": "application/json"},
+        "requestContext": {
+            "http": {
+                "method": "GET",
+                "path": path,
+                "protocol": "HTTP/1.1",
+                "sourceIp": "203.0.113.7",
+                "userAgent": "test",
+            },
+            "domainName": "abc.lambda-url.ca-central-1.on.aws",
+            "stage": "$default",
+        },
+        "isBase64Encoded": False,
+    }
+
+
+def test_api_answers_a_function_url_request(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TJR_PUBLIC", "1")
+
+    response = handlers.api(function_url_event("/api/config"), None)
+
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {"public": True}
+
+
+def test_api_passes_the_query_string_on(db: psycopg.Connection) -> None:
+    company_id = db.execute(
+        "INSERT INTO core.companies (source, board_token, name)"
+        " VALUES ('greenhouse', 'acme', 'Acme') RETURNING company_id"
+    ).fetchone()[0]
+    for number, in_canada in ((1, True), (2, False)):
+        db.execute(
+            "INSERT INTO core.jobs (company_id, source_job_id, title, status, first_seen_at,"
+            " last_seen_at, in_canada, in_ontario, remote)"
+            " VALUES (%s, %s, 'Data Engineer', 'open', now(), now(), %s, false, false)",
+            (company_id, str(number), in_canada),
+        )
+
+    everything = handlers.api(function_url_event("/api/jobs"), None)
+    canada = handlers.api(function_url_event("/api/jobs", "canada=true"), None)
+
+    assert json.loads(everything["body"])["total"] == 2
+    assert json.loads(canada["body"])["total"] == 1
+
+
+def test_api_runs_the_hand_written_check_when_asked(
+    db: psycopg.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = handlers.api({"check_counts": True}, None)
+
+    assert set(result["checks"]) == {"summary", "top_companies", "regions", "workplaces"}
+    assert result["checks"]["summary"] == [[0, 0, 0, 0]]
+    printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert printed[-1]["message"] == "lambda finished"  # the line the alarms count
+    assert [line["check"] for line in printed[:-1]] == list(result["checks"])

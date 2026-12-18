@@ -18,7 +18,7 @@ reloading an old run gives the same values.
 |---|---|
 | `core` | Job boards and postings: the current state |
 | `ops` | What the pipeline did: alerts sent |
-| `mart` | Views for the dashboard's counts (Step 8; none yet) |
+| `mart` | Views for the dashboard (Step 8): computed from `core` when read; the API reads only these |
 | `public` | `schema_migrations`, the migrations applied (`techjobradar/db/migrate.py`) |
 
 ## core.companies
@@ -33,6 +33,8 @@ One row per tracked job board. A company with boards on two ATSs has two rows.
 | `name` | text | no | The company name from the watchlist |
 | `last_run_id` | text | yes | The newest run loaded for this board. A file from that run or an older one is skipped, so loading is idempotent and never goes back in time |
 | `empty_since` | timestamptz | yes | When the board first came back empty while it had 5 or more open postings (a *suspicious empty*); cleared when postings return |
+| `last_status` | text | yes | The latest fetch's status, as its raw file states it: `success`, `empty`, `failed` or `not_found`. NULL: not loaded since migration 0007 |
+| `last_fetched_at` | timestamptz | yes | Fetch time of the latest run loaded for the board, failed fetches included (migration 0007) |
 
 Unique: `(source, lower(board_token))`. Tokens are case-insensitive (Ashby links write both
 `Crusoe` and `crusoe`).
@@ -89,6 +91,20 @@ One row per posting alerted on a channel (CLAUDE.md rule 4).
   A failed send leaves the row and the message, and the next delivery sends it.
 - The only table that can't be rebuilt from the sources: losing it re-sends alerts already
   sent. That is why RDS keeps backups (`docs/aws-setup.md` §4).
+
+## mart views
+
+Views store nothing: each is a query over `core` and `ops`, run when it is read. Every column is
+described in its migration (`\d+ mart.<view>` shows it), and every number in `docs/metrics.md`.
+
+| View | One row per | Used by |
+|---|---|---|
+| `mart.open_jobs` | open posting: employer, workplace, region, intern / co-op and new-grad flags, new this week, for me | the Jobs page, and every view below |
+| `mart.market_summary` | (one row) open postings, new this week, for me, data as of | Market |
+| `mart.open_by_company` | employer: open postings, of which in Canada | Market, "Who is hiring most?" |
+| `mart.open_by_region` | region (5, zeros included): open postings and share | Market, "Where are the jobs?" |
+| `mart.open_by_workplace` | workplace type (4, zeros included): open postings and share | Market, "Remote or not?" |
+| `mart.board_health` | tracked board: its latest fetch and one health label | Health |
 
 ## Outside the database
 

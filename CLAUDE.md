@@ -38,7 +38,7 @@ TechJobRadar is an hourly pipeline on AWS that tracks job postings from public A
 
 These are the intended targets. Create them in Phase 0 and keep this list accurate.
 
-- `make setup` — install dependencies into the active conda env, create `.env`, start Docker services
+- `make setup` — install dependencies into the active conda env (Python, and the dashboard's npm packages; Node 24 is installed in the env with `conda install -c conda-forge nodejs=24`), create `.env`, start Docker services
 - `make db-up` / `make db-down` — start or stop local PostgreSQL (data stays in a Docker volume)
 - `make db-migrate` — apply `sql/migrations` in order
 - `make run` — one full local cycle: `make fetch`, then `make load`, then `make alert` (skipped, with a note, if there is no `config/alerts.yaml`)
@@ -50,11 +50,16 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 - `make telegram-chat-id` — check the bot token, print the bot's link, and show the chat id of everyone who messaged it lately, for `TJR_TELEGRAM_CHAT_ID` in `.env`
 - `make image` — build the arm64 Lambda image locally (`aws/Dockerfile`); free
 - `make lambda-try` — build the image, run it with the Lambda Runtime Interface Emulator and invoke its migrate handler on a throwaway local database
-- `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the four Lambdas at it. Changes AWS
+- `make deploy` — push the image to ECR (tagged with the commit; refuses uncommitted changes) and point the five Lambdas at it (api once it exists). Changes AWS
+- `make deploy-web` — build the dashboard and publish it to `$TJR_SITE_BUCKET`, then invalidate CloudFront's cache (`$TJR_DISTRIBUTION_ID`). Changes AWS
 - `make create-functions` — create the fetch, load and notify Lambdas once (migrate is created by hand), with log retention; skips functions that exist. Changes AWS
 - `make create-alarms` — create the log metric filters and the four CloudWatch alarms that email the SNS topic `tjr-alarms`; safe to run again. Changes AWS
-- `make database-url` — set `DATABASE_URL` on the load and migrate Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
+- `make database-url` — set `DATABASE_URL` on the load, migrate and api Lambdas from the RDS endpoint and the password in SSM, without showing it. Run after creating them or changing the password. Changes AWS
 - `make upload-config` — upload `config/watchlist.yaml`, `watchlist.auto.yaml` and `alerts.yaml` to `s3://$TJR_BUCKET/config/`. Changes AWS
+- `make api` — serve the dashboard's read-only API on http://localhost:8000 from the local database; its documentation is at `/docs`
+- `make web` — serve the dashboard on http://localhost:5173 with live reload; run `make api` alongside it, since `/api` is forwarded there
+- `make web-check` — lint the dashboard (oxlint) and build it into `frontend/dist`, as CI does
+- `make check-counts` — recompute the Market numbers straight from `core.*` (`sql/check_counts.sql`) in the local database, to compare with the dashboard
 - `make test` — needs local PostgreSQL; database tests use a throwaway `<database>_test`, never your data
 - `make lint`
 
@@ -81,7 +86,7 @@ These are the intended targets. Create them in Phase 0 and keep this list accura
 7. **Ask before adding cost or dependencies.** Ask before adding a dependency, creating any AWS resource, or doing anything that can cost money, and state the expected cost. Never create a NAT gateway.
 8. **Never drop rows silently.** Rows that fail validation are recorded with a reason.
 9. **Discovery approves only by rule.** A candidate is tracked automatically only if it passes the rules in `config/discovery.yaml`; everything else waits for my review. Probe slowly. After the bulk run, probe only new or changed seeds, once a day.
-10. **Metrics follow `docs/metrics.md`.** Shares are total ÷ total; salaries use medians; nothing is shown from fewer than 10 postings.
+10. **Metrics follow `docs/metrics.md`.** Shares are total ÷ total; salaries use medians; no share or statistic is shown from fewer than 10 postings (counts are exact and always shown).
 
 ## Conventions
 

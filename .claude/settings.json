@@ -68,7 +68,10 @@
       "Bash(aws/create-alarms.sh*)",
       "Bash(aws/create-functions.sh*)",
       "Bash(aws/set-database-url.sh*)",
-      "Bash(make upload-config*)"
+      "Bash(make upload-config*)",
+      "Bash(make deploy-web*)",
+      "Bash(aws/deploy-web.sh*)",
+      "Bash(aws/deploy.sh*)"
     ],
     "deny": [
       "Read(./.env)",

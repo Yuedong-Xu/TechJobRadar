@@ -76,9 +76,15 @@ aws logs tail /aws/lambda/techjobradar-<name> --since 1h --filter-pattern '"Need
 ```
 
 **Fix:**
-- A board `not_found` for several hours: the company moved ATS or renamed its board. Run
-  `make discover` locally (it re-probes), or edit `config/watchlist.yaml`, then
-  `make upload-config`.
+- A board `not_found` for several hours: the company moved ATS or renamed its board.
+  - In `config/watchlist.yaml` (chosen by hand): remove or fix the entry.
+  - In `config/watchlist.auto.yaml` (written by discovery): remove the entry, **and** its
+    line in `data/discovery/probed.jsonl` (`"key": "board:<source>:<token>"`). discovery
+    reuses a probe for 30 days, so without that it writes the board back on the next
+    `make discover`; with it, the board is probed again, and a 404 isn't approved.
+  - Then `make upload-config`. The next hourly fetch skips it.
+  - Its postings stay open in the database: no run sees them any more, so none is ever
+    missed. Example: Hankook Tire America, 404 from 2026-12-06, removed on 2026-12-08.
 - A board `failed` once: usually the ATS was briefly down. Nothing to do unless it repeats.
 - A message not sent for several hours: check the bot token (`make telegram-chat-id` checks
   it) and that the chat still exists. A new token goes into SSM:
