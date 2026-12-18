@@ -27,9 +27,10 @@ def verdicts(
     reports: list[SeedReport],
     rules: AutoApproveRules = RULES,
     watched: frozenset[tuple[str, str]] = frozenset(),
+    ignored: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[tuple[str, str]]:
     """Return (token, verdict) for each board judge finds."""
-    return [(c.board.token, c.verdict) for c in judge(reports, rules, set(watched))]
+    return [(c.board.token, c.verdict) for c in judge(reports, rules, set(watched), ignored)]
 
 
 def test_each_board_gets_one_verdict() -> None:
@@ -71,3 +72,25 @@ def test_fewer_canadian_postings_than_the_rules_ask_for_are_not_enough() -> None
     reports = [SeedReport(linked("two"), boards=[board("two", 2)])]
 
     assert verdicts(reports, rules) == [("two", "no_canada_jobs")]
+
+
+def test_an_ignored_board_is_never_approved() -> None:
+    # It passes every rule: read from a link, with postings in Canada.
+    reports = [SeedReport(linked("agency"), boards=[board("agency", 5)])]
+
+    assert verdicts(reports, ignored=frozenset({("ashby", "agency")})) == [("agency", "ignored")]
+
+
+def test_a_guessed_board_on_the_ignore_list_is_not_sent_to_review() -> None:
+    # The board writes its token in capitals; the ignore list holds it in lower case.
+    reports = [SeedReport(named("Agency"), boards=[board("Agency", 5)])]
+
+    assert verdicts(reports, ignored=frozenset({("ashby", "agency")})) == [("Agency", "ignored")]
+
+
+def test_the_watchlist_wins_over_the_ignore_list() -> None:
+    # A board a person put in the watchlist is fetched either way, so say it is watched.
+    reports = [SeedReport(linked("both"), boards=[board("both", 5)])]
+    both = frozenset({("ashby", "both")})
+
+    assert verdicts(reports, watched=both, ignored=both) == [("both", "already_watched")]

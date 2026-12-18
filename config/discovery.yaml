@@ -1,5 +1,6 @@
 # Discovery's settings (PLAN §1.1, CLAUDE.md hard rule 9): which boards to approve
-# automatically, and which lists of companies and job links to read.
+# automatically, which boards never to approve, and which lists of companies and job links
+# to read.
 #
 # This file holds no personal data, so it is committed. Change the settings here, not in code.
 
@@ -16,6 +17,21 @@ auto_approve:
   # false sends those boards to review. Boards read from a link (a careers_url, a GitHub
   # list or config/seed_links.txt) are not affected by this rule.
   allow_guessed_tokens: false
+
+# Boards discovery never approves automatically, whatever the rules above say, each with the
+# reason. Each entry is a line from the candidates file plus a reason.
+#   - They are still probed, once every 30 days like any board, and the candidates file lists
+#     them under `ignored` with their current jobs, in case one is worth tracking again.
+#   - A board in config/watchlist.yaml is fetched either way: the watchlist is your own
+#     choice, and this list only stops automatic approval.
+#   - After a change, run `make discover`, then `make upload-config`. Postings already loaded
+#     from a board stay open; the Health page shows it as stale (docs/runbook.md).
+ignored_boards:
+  # Recruiters that post other companies' jobs, hundreds at a time (checked 2026-12-18).
+  - {name: Weekday AI, source: workable, token: weekday-1, reason: "recruiter: its account says it hires for other companies"}
+  - {name: Fuku, source: workable, token: fuku, reason: "recruiter: its postings describe other companies, such as Changan Automobile"}
+  - {name: Raydar, source: workable, token: raydar, reason: "recruiter: its postings begin \"Our client is ...\""}
+  - {name: HireHawk, source: workable, token: hirehawk, reason: "recruiter: its account says it connects people with other companies"}
 
 # SimplifyJobs lists on GitHub (docs/sources.md, "Seed sources for discovery"). Discovery
 # reads the board from every posting's link, open or closed.

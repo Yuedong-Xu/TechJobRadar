@@ -74,6 +74,7 @@ def test_seeds_without_a_board_and_failed_checks_are_listed() -> None:
 
     for section in ("auto_approved", "needs_review", "no_canada_jobs", "already_watched"):
         assert data[section] == []
+    assert data["ignored"] == []
     assert data["not_found"] == [
         {"name": "Acme Bank", "group": "banks", "reason": workday_note},
         {
@@ -105,10 +106,14 @@ CANADIAN_GREENHOUSE = {
 CANADIAN_ASHBY = {"apiVersion": "1", "jobs": [{"location": "Toronto"}, {"location": "Remote"}]}
 
 
-def write_settings(tmp_path: Path) -> None:
-    """Write a discovery.yaml that reads one test list and a test yc-oss list."""
+def write_settings(tmp_path: Path, ignored: str = "[]") -> None:
+    """Write a discovery.yaml that reads one test list and a test yc-oss list.
+
+    ignored is the ignore list, as YAML.
+    """
     (tmp_path / "discovery.yaml").write_text(
         "auto_approve: {min_canada_postings: 1, allow_guessed_tokens: false}\n"
+        f"ignored_boards: {ignored}\n"
         f"simplify_lists: [{{name: test-list, url: '{LIST_URL}'}}]\n"
         f"yc_oss: {{name: test-yc, url: '{YC_URL}', regions: [Canada]}}\n",
         encoding="utf-8",
@@ -189,6 +194,30 @@ def test_a_whole_discovery_run(
     assert "[2/4] Nobody: no board" in printed
     assert "[3/4] Beta: found ashby/beta (2 jobs, 1 in Canada)" in printed
     assert "Done. Boards found: 3: 1 auto-approved, 1 to review, 1 without jobs in" in printed
+
+
+def test_an_ignored_board_is_listed_but_never_tracked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    respx_mock: respx.MockRouter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TJR_CONTACT_EMAIL", "test@example.org")
+    small_world(tmp_path, respx_mock)
+    # Beta passes every rule (a link from the list, a job in Canada). Its token is written in
+    # capitals to show that the ignore list matches tokens in any case.
+    write_settings(tmp_path, ignored="[{name: Beta, source: ashby, token: BETA, reason: agency}]")
+
+    exit_code = discover(tmp_path)
+
+    assert exit_code == 0
+    [candidates] = (tmp_path / "out").glob("candidates-*.yaml")
+    data = yaml.safe_load(candidates.read_text(encoding="utf-8"))
+    assert data["auto_approved"] == []
+    assert data["ignored"] == [{"name": "Beta", "source": "ashby", "token": "beta"}]
+    auto, problems = load_watchlist(tmp_path / "watchlist.auto.yaml")
+    assert (auto, problems) == ([], [])
+    assert "0 already watched, 1 ignored." in capsys.readouterr().out
 
 
 def test_a_second_run_probes_nothing_again_and_writes_the_same_watchlist(

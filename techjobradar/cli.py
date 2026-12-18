@@ -46,6 +46,7 @@ from techjobradar.config import (
     WatchedBoard,
     load_alert_rules,
     load_discovery_rules,
+    load_ignored_boards,
     load_watchlist,
 )
 from techjobradar.connectors import CONNECTORS
@@ -176,7 +177,9 @@ def run_discover(
     runs probe only new seeds. Returns 1 if any request failed or a list couldn't be
     downloaded this time, so a scheduler can raise an alarm; the files are written either way.
     """
-    rules = load_discovery_rules(discovery_path)  # a mistake in the rules stops the run here
+    # A mistake in the rules or the ignore list stops the run here, before any request.
+    rules = load_discovery_rules(discovery_path)
+    ignored = {(b.source, b.token.casefold()) for b in load_ignored_boards(discovery_path)}
     throttle = throttle or Throttle()
     started = datetime.now(UTC)
     lists_dir = out_dir / "lists"
@@ -219,7 +222,7 @@ def run_discover(
         key = seed_key(merged.seed)
         report = new[key] if key in new else earlier[key]
         reports.append(dataclasses.replace(report, seed=merged.seed))
-    candidates = judge(reports, rules, watched)
+    candidates = judge(reports, rules, watched, ignored)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"candidates-{started:%Y%m%dT%H%M%SZ}.yaml"
@@ -233,7 +236,7 @@ def run_discover(
     print(
         f"\nDone. Boards found: {len(candidates)}: {verdicts['auto_approved']} auto-approved,"
         f" {verdicts['needs_review']} to review, {verdicts['no_canada_jobs']} without jobs in"
-        f" Canada, {verdicts['already_watched']} already watched."
+        f" Canada, {verdicts['already_watched']} already watched, {verdicts['ignored']} ignored."
         f" Seeds not fully checked: {unchecked}."
     )
     if not gathered.lists_ok:

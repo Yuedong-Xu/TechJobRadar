@@ -236,6 +236,10 @@ Docs: Workable's help article on its public endpoints,
   surely not the banks'. So discovery takes Workable boards only from links and never guesses
   a name there (`LINKS_ONLY` in `techjobradar/discovery/probe.py`, decided 2026-12-18): a guess
   spends the tight rate limit, and a guessed board is never tracked without my review anyway.
+- Some accounts are recruiters that post other companies' jobs, hundreds at a time: Weekday AI
+  (996 jobs), Fuku (956), Raydar (917) and HireHawk (63) on 2026-12-18, together 46, 3, 21 and
+  1 in Canada. Their links come from the SimplifyJobs lists, so they pass the rules; they are
+  listed under `ignored_boards` in `config/discovery.yaml` instead (PLAN §1.1).
 - `telecommuting` says only whether a job is remote. False covers on-site and hybrid, so the
   stored workplace type is `remote` or not stated, never `onsite` or `hybrid`.
 - Dates have no time of day. `published_on` is stored as midnight UTC, so show it as a UTC
