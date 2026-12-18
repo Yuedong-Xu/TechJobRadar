@@ -74,5 +74,5 @@ Shares are stored from 0 to 1 and shown as percentages.
 ## Checking the numbers
 
 Every number above can be recomputed straight from `core.*` without the views. The tests do
-this (`tests/test_mart.py`, "matches a hand-written query"), and `scripts/check_counts.sql`
+this (`tests/test_mart.py`, "matches a hand-written query"), and `sql/check_counts.sql`
 does it against a real database to compare with the live page (PLAN.md Step 8's "done when").

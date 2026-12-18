@@ -11,6 +11,7 @@ dependencies = [
     "boto3>=1.35",  # AWS SDK: S3 and SSM from the Lambdas (Step 6)
     "fastapi>=0.168",  # the dashboard's read-only JSON API (Step 8)
     "httpx>=0.29",
+    "mangum>=0.22",  # runs the FastAPI app in the api Lambda (Function URL events)
     "psycopg[binary]>=3.2",
     "pydantic>=2.14",
     "PyYAML>=6.0",

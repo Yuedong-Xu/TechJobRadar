@@ -8,7 +8,7 @@ CONDA_ENV := techjobradar
 # another Node ahead of it. Runs in frontend/.
 NPM = PATH="$(CONDA_PREFIX)/bin:$$PATH" npm --prefix frontend
 
-.PHONY: setup db-up db-down db-migrate api web web-check check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy create-functions create-alarms database-url upload-config
+.PHONY: setup db-up db-down db-migrate api web web-check check-counts discover fetch load alert alert-preview telegram-chat-id run test lint image lambda-try deploy deploy-web create-functions create-alarms database-url upload-config
 
 # Install the package into the active conda env, create .env, start PostgreSQL.
 setup:
@@ -75,9 +75,9 @@ web-check:
 	$(NPM) run build
 
 # Recompute the Market page's numbers straight from core.*, without the mart views, in the
-# local database (scripts/check_counts.sql). Compare with the page or GET /api/market.
+# local database (sql/check_counts.sql). Compare with the page or GET /api/market.
 check-counts:
-	docker compose exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -X -q -P pager=off' < scripts/check_counts.sql
+	docker compose exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -X -q -P pager=off' < sql/check_counts.sql
 
 test:
 	$(PYTHON) -m pytest
@@ -96,9 +96,13 @@ image:
 lambda-try: image
 	aws/try-local.sh
 
-# Push the image to ECR and point the four Lambdas at it. Changes AWS.
+# Push the image to ECR and point the five Lambdas at it. Changes AWS.
 deploy:
 	aws/deploy.sh
+
+# Build the dashboard and publish it to the site bucket behind CloudFront. Changes AWS.
+deploy-web:
+	PATH="$(CONDA_PREFIX)/bin:$$PATH" aws/deploy-web.sh
 
 # Create the fetch, load and notify Lambdas once, like migrate, with settings from .env. Changes AWS.
 create-functions:
@@ -108,7 +112,7 @@ create-functions:
 create-alarms:
 	aws/create-alarms.sh
 
-# Set DATABASE_URL on load and migrate from the RDS endpoint and the password in SSM. Changes AWS.
+# Set DATABASE_URL on load, migrate and api from the RDS endpoint and the password in SSM. Changes AWS.
 database-url:
 	aws/set-database-url.sh
 

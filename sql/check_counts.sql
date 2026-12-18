@@ -7,8 +7,9 @@
 -- instead of the view's ordered CASE, a board's first load with GROUP BY instead of a window.
 -- If the views and these queries agree, both are very likely right.
 --
--- Each query starts with a "-- check: <name>" line; tests/test_api.py runs every one of them
--- against a known test database and compares it with the API.
+-- Each query starts with a "-- check: <name>" line (techjobradar/api/checks.py reads them).
+-- The tests run every one against a known database and compare it with the API; on AWS, the
+-- api Lambda runs them on RDS when invoked with {"check_counts": true} (docs/runbook.md).
 --
 -- Read-only: only SELECTs.
 

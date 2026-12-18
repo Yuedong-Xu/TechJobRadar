@@ -6,13 +6,13 @@ points DATABASE_URL at the throwaway test database, so the API reads the rows ea
 
 from collections.abc import Iterator
 from datetime import timedelta
-from pathlib import Path
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from techjobradar.api.app import app
+from techjobradar.api.checks import read_checks, run_checks
 from techjobradar.db.connection import connect
 from tests.test_mart import T0, add_board, add_job, add_postings, days_ago, set_fetch
 
@@ -227,23 +227,7 @@ def test_a_posting_shows_only_what_the_page_needs(api: TestClient, db: psycopg.C
     }
 
 
-# /api/market, checked against the hand-written queries in scripts/check_counts.sql
-
-
-CHECKS_FILE = Path(__file__).resolve().parents[1] / "scripts" / "check_counts.sql"
-
-
-def hand_written_checks() -> dict[str, str]:
-    """Return {name: query} for every "-- check: <name>" query in scripts/check_counts.sql."""
-    checks: dict[str, str] = {}
-    name = None
-    for line in CHECKS_FILE.read_text(encoding="utf-8").splitlines():
-        if line.startswith("-- check: "):
-            name = line.removeprefix("-- check: ").strip()
-            checks[name] = ""
-        elif name is not None:
-            checks[name] += line + "\n"
-    return checks
+# /api/market, checked against the hand-written queries in sql/check_counts.sql
 
 
 def add_bigger_market(db: psycopg.Connection) -> None:
@@ -258,14 +242,14 @@ def add_bigger_market(db: psycopg.Connection) -> None:
 
 
 def test_the_check_file_has_every_check() -> None:
-    assert set(hand_written_checks()) == {"summary", "top_companies", "regions", "workplaces"}
+    assert set(read_checks()) == {"summary", "top_companies", "regions", "workplaces"}
 
 
 def test_the_market_matches_the_hand_written_queries(
     api: TestClient, db: psycopg.Connection
 ) -> None:
     add_bigger_market(db)
-    checks = {name: db.execute(query).fetchall() for name, query in hand_written_checks().items()}
+    checks = {name: [tuple(row) for row in rows] for name, rows in run_checks(db).items()}
 
     body = api.get("/api/market").json()
 
