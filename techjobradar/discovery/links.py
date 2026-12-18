@@ -1,9 +1,9 @@
 """Read which job board a link points to.
 
-For Greenhouse, Lever and Ashby links this returns the board token, so discovery can check
-that board instead of guessing it from the company name. For job-board systems we know
-but don't fetch (the regional Greenhouse and Lever instances, Workday, SmartRecruiters,
-Workable) it names the system, so discovery reports them instead of skipping them silently.
+For Greenhouse, Lever, Ashby and Workable links this returns the board token, so discovery can
+check that board instead of guessing it from the company name. For job-board systems we know
+but don't fetch (the regional Greenhouse and Lever instances, Workday, SmartRecruiters) it
+names the system, so discovery reports them instead of skipping them silently.
 """
 
 import re
@@ -19,10 +19,18 @@ SUPPORTED_HOSTS = {
     "job-boards.greenhouse.io": "greenhouse",
     "jobs.lever.co": "lever",
     "jobs.ashbyhq.com": "ashby",
+    "apply.workable.com": "workable",
 }
 
-# Job-board systems we recognise but don't fetch. Which API serves the regional Greenhouse
-# instances (EU; Australia and New Zealand) is not checked yet (docs/sources.md).
+# First parts of a path that name no board, on a supported host. On Workable, /j/<shortcode>
+# is a job's short link, which leaves the company out, and /api/ is the API itself.
+NOT_A_BOARD = {
+    "apply.workable.com": {"j", "api"},
+}
+
+# Job-board systems we recognise but don't fetch (docs/sources.md says why). Which API serves
+# the regional Greenhouse instances (EU; Australia and New Zealand) is not checked yet.
+# SmartRecruiters' API allows only LinkedIn's crawler in its robots.txt.
 UNSUPPORTED_HOSTS = {
     "jobs.eu.lever.co": "lever-eu",
     "boards.eu.greenhouse.io": "greenhouse-eu",
@@ -31,7 +39,6 @@ UNSUPPORTED_HOSTS = {
     "job-boards.anz.greenhouse.io": "greenhouse-anz",
     "jobs.smartrecruiters.com": "smartrecruiters",
     "careers.smartrecruiters.com": "smartrecruiters",
-    "apply.workable.com": "workable",
 }
 # Workday gives each company its own subdomain, such as acme.wd3.myworkdayjobs.com, or a
 # path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers.
@@ -42,6 +49,7 @@ BOARD_URLS = {
     "greenhouse": "https://job-boards.greenhouse.io/{token}",
     "lever": "https://jobs.lever.co/{token}",
     "ashby": "https://jobs.ashbyhq.com/{token}",
+    "workable": "https://apply.workable.com/{token}",
 }
 
 
@@ -49,7 +57,7 @@ BOARD_URLS = {
 class BoardLink:
     """The job board a link points to."""
 
-    source: str  # "greenhouse", "lever" or "ashby", or an unsupported system such as "workday"
+    source: str  # a supported ATS, such as "lever", or an unsupported system, such as "workday"
     token: str | None  # the board token; None for unsupported systems
     supported: bool
 
@@ -76,6 +84,8 @@ def parse_board_link(url: str) -> BoardLink | None:
             # An embedded board names itself in the query: /embed/job_board?for=acme
             values = parse_qs(parts.query).get("for")
             token = values[0] if values else None
+        if token in NOT_A_BOARD.get(host, set()):
+            return None
         if token is None or not re.fullmatch(TOKEN_PATTERN, token):
             return None
         return BoardLink(source, token, supported=True)
@@ -88,5 +98,5 @@ def parse_board_link(url: str) -> BoardLink | None:
 
 
 def board_url(source: str, token: str) -> str:
-    """Return the public page of a Greenhouse, Lever or Ashby board."""
+    """Return the public page of a board on a supported ATS."""
     return BOARD_URLS[source].format(token=token)
