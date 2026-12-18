@@ -232,6 +232,8 @@ def test_a_posting_shows_only_what_the_page_needs(api: TestClient, db: psycopg.C
         "url",
         "first_seen_at",
         "is_new",
+        "start_term",
+        "duration_months",
     }
 
 
@@ -405,7 +407,7 @@ def test_the_intern_market_of_the_gta(api: TestClient, db: psycopg.Connection) -
         "described_postings": 10,
         "share": 0.6,
     }
-    assert len(gta["roles"]) == 7 and len(gta["durations"]) == 5
+    assert len(gta["roles"]) == 15 and len(gta["durations"]) == 5
     assert [t["term"] for t in gta["terms"]] == ["Summer 2027", "Not stated"]
 
 

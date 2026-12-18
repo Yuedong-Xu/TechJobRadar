@@ -62,28 +62,43 @@ SELECT
     j.pay_currency,
     j.pay_period,
     j.skills,
-    -- Role, read from the title; the WHEN order is the priority, so "Data Engineering Intern"
-    -- is Data & ML although it says "engineer", and "Analog Design" is hardware although it
-    -- says "design". Checked against the 302 intern and co-op titles in Canada on 2026-12-18.
-    -- A title that names no role falls back to SimplifyJobs' own category (its department),
-    -- then to "Business & other".
+    -- Role, read from the title; the WHEN order is the priority. Data and ML roles come first,
+    -- so "Data Engineering Intern" is Data engineering although it says "engineer"; hardware
+    -- comes before design, so "Analog Design" is hardware; full stack before frontend and
+    -- backend. Most software titles name no specialty ("Software Engineer Intern"), so they are
+    -- "Software (general)": the split follows what titles say, and doesn't guess. Checked
+    -- against the 302 intern and co-op titles in Canada on 2026-12-18. A title naming no role
+    -- falls back to SimplifyJobs' own category (its department), except "AI/ML/Data": its
+    -- titles without a data word were not data roles ("Agile Center of Excellence").
     CASE
-        WHEN j.title ~* '(?<!\w)(machine learning|ml|ai|artificial intelligence|deep learning|data scien\w*|data engineer\w*|computer vision|nlp|llm\w*|research scientist|applied scien\w*|applied research|quant|quantitative)(?!\w)'
-            THEN 'Data & ML'
+        WHEN j.title ~* '(?<!\w)(data engineer\w*|data platform|data infrastructure|etl|big data)(?!\w)'
+            THEN 'Data engineering'
+        WHEN j.title ~* '(?<!\w)(machine learning|ml|ai|artificial intelligence|deep learning|computer vision|nlp|llm\w*|applied scien\w*|applied research|research scientist|mlops)(?!\w)'
+            THEN 'Machine learning & AI'
+        WHEN j.title ~* '(?<!\w)(data scien\w*|statistic\w*)(?!\w)'
+            THEN 'Data science'
+        WHEN j.title ~* '(?<!\w)(quant|quantitative)(?!\w)'
+            THEN 'Quant'
         WHEN j.title ~* '(?<!\w)(analyst|analytics|business intelligence|bi|data)(?!\w)'
             THEN 'Data & business analysis'
         WHEN j.title ~* '(?<!\w)(hardware|firmware|embedded|analog|digital design|physical design|logic design|serdes|mixed[- ]signal|ic|vlsi|verification|pcb|semiconductor\w*|automation|automatisation|plc|robot\w*|electrical|electromechanical|electronics?|mechanical|mechatronics|fpga|asic|silicon|chip|circuit|rf|robotics|manufacturing|civil|chemical|process engineer\w*|test engineer\w*|validation|controls)(?!\w)'
             THEN 'Hardware & engineering'
         WHEN j.title ~* '(?<!\w)(it|devops|cloud|infrastructure|site reliability|sre|security|cyber\w*|network\w*|systems administrat\w*|help ?desk|desktop support|technical support|platform)(?!\w)'
             THEN 'IT, cloud & security'
-        WHEN j.title ~* '(?<!\w)(product manag\w*|product owner|program manag\w*|product design\w*|ux|ui|designer|design)(?!\w)'
-            THEN 'Product & design'
-        WHEN j.title ~* '(?<!\w)(software|developer|development|engineer|engineering|programmer|sde|swe|backend|back-end|frontend|front-end|full[- ]?stack|mobile|ios|android|web|application)(?!\w)'
-            THEN 'Software engineering'
-        WHEN c.source = 'simplify' AND j.department = 'Software' THEN 'Software engineering'
-        WHEN c.source = 'simplify' AND j.department IN ('AI/ML/Data', 'Quant') THEN 'Data & ML'
+        WHEN j.title ~* '(?<!\w)(full[- ]?stack)(?!\w)' THEN 'Full stack'
+        WHEN j.title ~* '(?<!\w)(mobile|ios|android)(?!\w)' THEN 'Mobile'
+        WHEN j.title ~* '(?<!\w)(front[- ]?end|ui developer|web developer|web development)(?!\w)'
+            THEN 'Frontend'
+        WHEN j.title ~* '(?<!\w)(back[- ]?end|api|server|distributed systems)(?!\w)' THEN 'Backend'
+        WHEN j.title ~* '(?<!\w)(product manag\w*|product owner|program manag\w*|apm)(?!\w)'
+            THEN 'Product management'
+        WHEN j.title ~* '(?<!\w)(ux|ui|designer|design)(?!\w)' THEN 'Design'
+        WHEN j.title ~* '(?<!\w)(software|developer|development|engineer|engineering|programmer|sde|swe|application)(?!\w)'
+            THEN 'Software (general)'
+        WHEN c.source = 'simplify' AND j.department = 'Software' THEN 'Software (general)'
+        WHEN c.source = 'simplify' AND j.department = 'Quant' THEN 'Quant'
         WHEN c.source = 'simplify' AND j.department = 'Hardware' THEN 'Hardware & engineering'
-        WHEN c.source = 'simplify' AND j.department = 'Product' THEN 'Product & design'
+        WHEN c.source = 'simplify' AND j.department = 'Product' THEN 'Product management'
         ELSE 'Business & other'
     END AS role
 FROM (
@@ -108,6 +123,7 @@ COMMENT ON COLUMN mart.open_jobs.pay_period IS 'What the pay range is per: hour,
 COMMENT ON COLUMN mart.open_jobs.skills IS
     'Skills the internship''s description names; NULL when there was none to read (core.jobs.skills).';
 COMMENT ON COLUMN mart.open_jobs.role IS
-    'One of: Software engineering, Data & ML, Data & business analysis, Hardware & engineering, '
-    'IT, cloud & security, Product & design, Business & other. From the title, else SimplifyJobs'' '
-    'category, else Business & other (docs/metrics.md).';
+    'One of 15: Software (general), Backend, Frontend, Full stack, Mobile, Data engineering, Data '
+    'science, Machine learning & AI, Data & business analysis, Quant, Hardware & engineering, IT, '
+    'cloud & security, Product management, Design, Business & other. From the title, else '
+    'SimplifyJobs'' category, else Business & other (docs/metrics.md).';

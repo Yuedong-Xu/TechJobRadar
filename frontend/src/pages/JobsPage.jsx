@@ -153,6 +153,7 @@ function JobTable({ jobs }) {
             <th scope="col">Company</th>
             <th scope="col">Location</th>
             <th scope="col">Workplace</th>
+            <th scope="col">Starts</th>
             <th scope="col">First seen</th>
           </tr>
         </thead>
@@ -170,6 +171,7 @@ function JobTable({ jobs }) {
               <td>{job.company}</td>
               <td className="location">{job.location ?? '—'}</td>
               <td>{job.workplace}</td>
+              <td className="nowrap">{startsText(job)}</td>
               <td className="nowrap">{formatDaysAgo(job.first_seen_at)}</td>
             </tr>
           ))}
@@ -177,6 +179,12 @@ function JobTable({ jobs }) {
       </table>
     </div>
   )
+}
+
+/** "Summer 2027 · 8 mo", "Summer 2027", "8 mo", or a dash when the posting says neither. */
+function startsText(job) {
+  const parts = [job.start_term, job.duration_months && `${job.duration_months} mo`].filter(Boolean)
+  return parts.length ? parts.join(' · ') : '—'
 }
 
 function Pager({ page, pages, filters }) {

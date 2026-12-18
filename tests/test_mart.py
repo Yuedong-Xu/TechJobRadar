@@ -519,14 +519,19 @@ def test_every_mart_column_is_described(db: psycopg.Connection) -> None:
 @pytest.mark.parametrize(
     ("title", "role"),
     [
-        ("Junior Software Developer Co-op Intern", "Software engineering"),
-        ("Full Stack Software Engineer Intern", "Software engineering"),
+        ("Junior Software Developer Co-op Intern", "Software (general)"),
+        ("Full Stack Software Engineer Intern", "Full stack"),
+        ("Software Engineer Intern, Fullstack", "Full stack"),
+        ("Backend Software Engineer Intern", "Backend"),
+        ("Front-End Developer Intern", "Frontend"),
+        ("iOS Engineering Intern", "Mobile"),
         (
             "Data Engineering Intern - AI & Analytics",
-            "Data & ML",
-        ),  # not Software, though "engineer"
-        ("Machine Learning Software Engineer Co-op", "Data & ML"),
-        ("Quantitative Equity Developer Intern", "Data & ML"),
+            "Data engineering",
+        ),  # before ML and "engineer"
+        ("Data Scientist Intern Co-op", "Data science"),
+        ("Machine Learning Software Engineer Co-op", "Machine learning & AI"),
+        ("Quantitative Equity Developer Intern", "Quant"),
         ("Quantum and Chemistry Research Intern", "Business & other"),  # quantum isn't quant
         ("Data Analyst Co-op Intern", "Data & business analysis"),
         ("Analog/Mixed-Signal IC Design Co-Op/Intern", "Hardware & engineering"),  # not Design
@@ -534,8 +539,8 @@ def test_every_mart_column_is_described(db: psycopg.Connection) -> None:
         ("Stage automatisation industrielle | PLC et robot", "Hardware & engineering"),
         ("Cloud Engineer Intern", "IT, cloud & security"),
         ("May 2027 Desktop Support Co-op", "IT, cloud & security"),
-        ("Associate Product Manager Intern", "Product & design"),
-        ("Graphic Design Intern", "Product & design"),
+        ("Associate Product Manager Intern", "Product management"),
+        ("Graphic Design Intern", "Design"),
         ("Intern - Sales Support", "Business & other"),
     ],
 )
@@ -547,8 +552,9 @@ def test_the_role_is_read_from_the_title(db: psycopg.Connection, title: str, rol
 
 @pytest.mark.parametrize(
     ("category", "role"),
-    [("Software", "Software engineering"), ("AI/ML/Data", "Data & ML"), ("Quant", "Data & ML"),
-     ("Hardware", "Hardware & engineering"), ("Product", "Product & design")],
+    [("Software", "Software (general)"), ("Quant", "Quant"),
+     ("Hardware", "Hardware & engineering"), ("Product", "Product management"),
+     ("AI/ML/Data", "Business & other")],  # its titles without a data word weren't data roles
 )  # fmt: skip
 def test_a_simplify_title_without_a_role_uses_its_category(
     db: psycopg.Connection, category: str, role: str
@@ -611,9 +617,9 @@ def test_every_role_is_listed_in_every_area(db: psycopg.Connection) -> None:
         " ORDER BY sort_order"
     ).fetchall()
 
-    assert len(rows) == 7 and sum(count for *_, count in rows) == 1
+    assert len(rows) == 15 and sum(count for *_, count in rows) == 1
     assert ("GTA", "Data & business analysis", 1) in rows
-    assert db.execute("SELECT count(*) FROM mart.intern_by_role").fetchone() == (21,)
+    assert db.execute("SELECT count(*) FROM mart.intern_by_role").fetchone() == (45,)
 
 
 def test_terms_sort_by_calendar_and_shares_need_ten(db: psycopg.Connection) -> None:

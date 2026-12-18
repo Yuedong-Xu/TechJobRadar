@@ -96,9 +96,11 @@ COMMENT ON COLUMN mart.intern_summary.with_description IS
 -- Open postings per role, every role listed in every area.
 CREATE VIEW mart.intern_by_role AS
 WITH roles (role, sort_order) AS (
-    VALUES ('Software engineering', 1), ('Data & ML', 2), ('Data & business analysis', 3),
-           ('Hardware & engineering', 4), ('IT, cloud & security', 5), ('Product & design', 6),
-           ('Business & other', 7)
+    VALUES ('Software (general)', 1), ('Backend', 2), ('Frontend', 3), ('Full stack', 4),
+           ('Mobile', 5), ('Data engineering', 6), ('Data science', 7),
+           ('Machine learning & AI', 8), ('Data & business analysis', 9), ('Quant', 10),
+           ('Hardware & engineering', 11), ('IT, cloud & security', 12),
+           ('Product management', 13), ('Design', 14), ('Business & other', 15)
 ),
 counts AS (
     SELECT area, role, count(*) AS open_postings FROM mart.intern_jobs GROUP BY area, role

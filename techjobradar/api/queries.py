@@ -40,7 +40,10 @@ LEVEL_CONDITIONS: dict[str, str] = {
 }
 
 # What the Jobs page shows of each posting, and nothing more (CLAUDE.md rule 6).
-JOB_COLUMNS = "job_id, title, company, location, workplace, url, first_seen_at, is_new"
+JOB_COLUMNS = (
+    "job_id, title, company, location, workplace, url, first_seen_at, is_new,"
+    " start_term, duration_months"
+)
 
 
 @dataclass(frozen=True)

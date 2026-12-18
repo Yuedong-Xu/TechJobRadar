@@ -95,6 +95,8 @@ class Job(BaseModel):
     url: str | None
     first_seen_at: datetime
     is_new: bool
+    start_term: str | None  # an internship's start, "Summer 2027"; None: not stated
+    duration_months: int | None  # an internship's length; None: not stated
 
 
 class JobPage(BaseModel):
