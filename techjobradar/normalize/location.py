@@ -1,14 +1,15 @@
-"""Decide where a job is (in Canada, in Ontario, remote) from the location fields each ATS gives.
+"""Decide where a job is (Canada, Ontario, the GTA, remote) from each ATS's location fields.
 
 Two steps, kept apart so each can be tested on its own:
 
 1. job_place() reads a raw job the way its ATS stores locations (docs/sources.md) and returns
    a Place, which looks the same whatever the ATS.
-2. is_in_canada(), is_in_ontario() and is_remote() decide from a Place alone. Each trusts a
-   structured field first, such as Lever's country, and falls back to the location texts.
+2. is_in_canada(), is_in_ontario(), is_in_gta() and is_remote() decide from a Place alone.
+   Each trusts a structured field first, such as Lever's country, and falls back to the
+   location texts.
 
 Discovery uses is_in_canada() to count a board's postings in Canada (config/discovery.yaml).
-The loader stores all three answers in core.jobs, so alerts (and later the app) can filter on
+The loader stores the answers in core.jobs, so alerts (and later the app) can filter on
 them: the raw fields they come from are not stored.
 """
 
@@ -27,6 +28,7 @@ class Place:
     countries: tuple[str, ...]  # structured country fields: "CA" (Lever), "Canada" (Ashby)
     remote: bool | None  # True: remote; False: on-site or hybrid; None: the ATS doesn't say
     regions: tuple[str, ...] = ()  # structured province or state fields: "Ontario" (Ashby)
+    localities: tuple[str, ...] = ()  # structured city fields: "Toronto" (Ashby)
 
 
 NOWHERE = Place(texts=(), countries=(), remote=None)
@@ -61,7 +63,10 @@ def job_place(source: str, job: Any) -> Place:
         # Some jobs name Ontario only here: 66 Ashby jobs in Canada in the Step 4 data, such as
         # "Canada" (hybrid) with the region "Ontario".
         regions = [get_path(address, "addressRegion") for address in addresses]
-        return Place(strings(texts), strings(countries), _remote(job), strings(regions))
+        localities = [get_path(address, "addressLocality") for address in addresses]
+        return Place(
+            strings(texts), strings(countries), _remote(job), strings(regions), strings(localities)
+        )
     if source == "simplify":
         # locations[] are tidy texts such as "Toronto, ON, Canada" or "Remote in Canada";
         # there is no country or workplace field, so the texts decide everything.
@@ -122,7 +127,9 @@ def is_in_canada(place: Place) -> bool:
     # Remote counts only when Canada is named ("Remote - Canada", or country CA). Plain
     # "Remote" usually means the company's home country. Alerts can still opt into remote
     # jobs anywhere, through is_remote().
-    return any(mentions_canada(text) for text in place.texts)
+    # A place in the GTA is in Canada, even when the text doesn't say so: "Vaughan, On" (a
+    # lower-case province code) and "2239 Sheppard Ave W, North York" were missed before.
+    return any(mentions_canada(text) for text in place.texts) or is_in_gta(place)
 
 
 # Words that mean Ontario in a location text: the province, and cities big enough, or unusual
@@ -154,7 +161,63 @@ def is_in_ontario(place: Place) -> bool:
     # Any one signal is enough, as for Canada: a job can list several places.
     if any(region.casefold() in _ONTARIO_REGIONS for region in place.regions):
         return True
-    return any(mentions_ontario(text) for text in place.texts)
+    # A place in the GTA is in Ontario, so the areas nest: GTA within Ontario within Canada.
+    return any(mentions_ontario(text) for text in place.texts) or is_in_gta(place)
+
+
+# The Greater Toronto Area: the City of Toronto and the regions of Durham, York, Peel and Halton
+# (decided 2026-12-18: Waterloo and Hamilton are not "near Toronto"; they count in Ontario).
+#
+# Names that mean the GTA on their own: no other well-known place has them.
+_GTA_ALONE = re.compile(
+    r"\b(toronto|gta|greater toronto area|mississauga|brampton|vaughan|scarborough|etobicoke"
+    r"|north york|east york)\b",
+    re.IGNORECASE,
+)
+# GTA towns whose names are also places elsewhere, mostly in the US: Burlington (Vermont),
+# Milton and Concord (Massachusetts), Aurora (Illinois), Markham (Illinois), Richmond Hill
+# (Georgia, and a street on Staten Island that real data had). They count only when the same
+# text also says Ontario or Canada in so many words, as in "Oakville, ON" or "Markham, Ontario,
+# Canada". mentions_ontario() won't do here: it counts Oakville and Markham themselves as
+# Ontario, so a bare "Oakville" (Geotab lists its head office on US jobs) would vouch for itself.
+_GTA_IF_CANADIAN = re.compile(
+    r"\b(markham|richmond hill|oakville|burlington|milton|halton hills|georgetown|caledon"
+    r"|pickering|ajax|whitby|oshawa|clarington|newmarket|aurora|king city|stouffville"
+    r"|whitchurch-stouffville|east gwillimbury|concord|thornhill|woodbridge|maple)\b",
+    re.IGNORECASE,
+)
+_SAYS_ONTARIO_OR_CANADA = re.compile(r"\b(ontario|canada)\b", re.IGNORECASE)
+
+
+def mentions_gta(text: str) -> bool:
+    """Return True if a location text names a place in the Greater Toronto Area.
+
+    A name that is also a place elsewhere counts only when the same text names Ontario or
+    Canada in so many words: "Burlington, ON" is in the GTA; "Burlington, VT" and a bare
+    "Burlington" aren't.
+    """
+    text = _LOOKALIKES.sub("", text)
+    if _GTA_ALONE.search(text):
+        return True
+    says_canadian = any(
+        pattern.search(text) for pattern in (_SAYS_ONTARIO_OR_CANADA, _ONTARIO_CODE, _CAN)
+    )
+    return bool(_GTA_IF_CANADIAN.search(text)) and says_canadian
+
+
+def is_in_gta(place: Place) -> bool:
+    """Return True if a job names a place in the Greater Toronto Area.
+
+    A structured city counts when the job's structured province is Ontario (Ashby writes both),
+    so "Burlington" with region "Ontario" is in, and "Burlington" with region "VT" isn't.
+    """
+    in_ontario_region = any(region.casefold() in _ONTARIO_REGIONS for region in place.regions)
+    for locality in place.localities:
+        if _GTA_ALONE.fullmatch(locality.strip()) or (
+            in_ontario_region and _GTA_IF_CANADIAN.fullmatch(locality.strip())
+        ):
+            return True
+    return any(mentions_gta(text) for text in place.texts)
 
 
 def is_remote(place: Place) -> bool:

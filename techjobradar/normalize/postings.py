@@ -5,7 +5,7 @@ and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUr
 This module is the one place that knows those names, so the loader can treat every source the
 same way. Values are only tidied (whitespace, one spelling for workplace types), never guessed.
 
-The exception is where a job is: in_canada, in_ontario and remote are judged by location.py
+The exception is where a job is: in_canada, in_ontario, in_gta and remote are judged by location.py
 from every location field of the raw job, including fields the location text leaves out,
 such as Greenhouse's offices. They have to be judged here, because the raw job isn't stored.
 """
@@ -16,7 +16,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from techjobradar.normalize.fields import clean_text, dicts, get_path, strings
-from techjobradar.normalize.location import is_in_canada, is_in_ontario, is_remote, job_place
+from techjobradar.normalize.location import (
+    is_in_canada,
+    is_in_gta,
+    is_in_ontario,
+    is_remote,
+    job_place,
+)
 
 
 @dataclass(frozen=True)
@@ -34,6 +40,7 @@ class Posting:
     in_canada: bool  # in Canada, or remote and open to people in Canada
     in_ontario: bool  # names a place in Ontario
     remote: bool  # remote, by the ATS's workplace type, else by the location text
+    in_gta: bool = False  # names a place in the Greater Toronto Area (so also Ontario, Canada)
     # The employer, only when one board holds many (simplify); else None, and the board's
     # company in core.companies is the employer.
     company_name: str | None = None
@@ -71,6 +78,7 @@ def read_posting(source: str, job: Any) -> Posting:
         in_canada=is_in_canada(place),
         in_ontario=is_in_ontario(place),
         remote=is_remote(place),
+        in_gta=is_in_gta(place),
         company_name=clean_text(fields.get("company_name")),
     )
 

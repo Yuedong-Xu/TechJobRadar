@@ -412,3 +412,16 @@ def test_a_suspicious_empty_records_an_empty_fetch(db: psycopg.Connection) -> No
     one_hour_later = T0 + timedelta(hours=1)
     # The fetch itself was empty; empty_since is what makes it suspicious.
     assert latest_fetch(db) == ("empty", one_hour_later, one_hour_later)
+
+
+def test_a_posting_in_the_gta_is_marked_and_overwritten(db: psycopg.Connection) -> None:
+    def in_gta() -> list[tuple[Any, ...]]:
+        return db.execute("SELECT source_job_id, in_gta FROM core.jobs ORDER BY job_id").fetchall()
+
+    toronto, ottawa = job(1), {**job(2), "location": {"name": "Ottawa, ON"}}
+    load_envelope(db, envelope([toronto, ottawa], hour=0))
+    assert in_gta() == [("1", True), ("2", False)]
+
+    moved = {**toronto, "location": {"name": "Ottawa, ON"}}
+    load_envelope(db, envelope([moved, ottawa], hour=1))
+    assert in_gta() == [("1", False), ("2", False)]
