@@ -126,7 +126,7 @@ def probe_seed(
     link = parse_board_link(str(seed.careers_url)) if seed.careers_url else None
 
     if link is not None and not link.supported:
-        report.note = f"careers_url is a {link.source} site, which isn't supported yet"
+        report.note = f"careers_url is on {link.source}, which isn't supported yet"
         return report
     if link is not None and link.token is not None:
         attempts = [(connectors[link.source], [link.token])]

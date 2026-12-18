@@ -2,8 +2,9 @@
 
 For Greenhouse, Lever, Ashby and Workable links this returns the board token, so discovery can
 check that board instead of guessing it from the company name. For job-board systems we know
-but don't fetch (the regional Greenhouse and Lever instances, Workday, SmartRecruiters) it
-names the system, so discovery reports them instead of skipping them silently.
+but don't fetch (Workday, SmartRecruiters, iCIMS and others, and the regional Greenhouse and
+Lever instances) it names the system: discovery reports those links instead of skipping them
+silently, and the simplify connector loads the postings the SimplifyJobs lists carry for them.
 """
 
 import re
@@ -28,9 +29,15 @@ NOT_A_BOARD = {
     "apply.workable.com": {"j", "api"},
 }
 
-# Job-board systems we recognise but don't fetch (docs/sources.md says why). Which API serves
-# the regional Greenhouse instances (EU; Australia and New Zealand) is not checked yet.
-# SmartRecruiters' API allows only LinkedIn's crawler in its robots.txt.
+# Job-board systems we recognise but don't fetch (docs/sources.md says why), in two tables.
+# The simplify connector loads the postings the SimplifyJobs lists carry for every one of
+# them, so no name in them may be a supported ATS: its postings would be loaded twice
+# (tests/test_links.py checks).
+#
+# Hosts matched exactly. The regional Greenhouse and Lever instances go here, host by host,
+# because their parent domains are supported; which API serves them (EU; Australia and New
+# Zealand) is not checked yet. SmartRecruiters' API allows only LinkedIn's crawler in its
+# robots.txt.
 UNSUPPORTED_HOSTS = {
     "jobs.eu.lever.co": "lever-eu",
     "boards.eu.greenhouse.io": "greenhouse-eu",
@@ -40,9 +47,42 @@ UNSUPPORTED_HOSTS = {
     "jobs.smartrecruiters.com": "smartrecruiters",
     "careers.smartrecruiters.com": "smartrecruiters",
 }
-# Workday gives each company its own subdomain, such as acme.wd3.myworkdayjobs.com, or a
-# path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers.
-WORKDAY_DOMAINS = (".myworkdayjobs.com", ".myworkdaysite.com")
+# Domains matched with any subdomain, because these systems give each company its own host,
+# such as acme.wd3.myworkdayjobs.com, careers-acme.icims.com or acme.fa.us2.oraclecloud.com
+# (or a path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers). Each
+# was seen in the SimplifyJobs lists' links on 2026-12-18. A company's own domain, such as
+# amazon.jobs, is not listed: it may front a board we fetch directly, as stripe.com fronts
+# Stripe's Greenhouse board, and its postings would then be loaded twice.
+UNSUPPORTED_DOMAINS = {
+    "myworkdayjobs.com": "workday",
+    "myworkdaysite.com": "workday",
+    "icims.com": "icims",
+    "jibeapply.com": "jibe",  # Jibe, an iCIMS company
+    "oraclecloud.com": "oracle",  # Oracle Recruiting Cloud
+    "taleo.net": "taleo",  # Oracle's older ATS
+    "jobs2web.com": "successfactors",  # SAP SuccessFactors' career sites
+    "ultipro.com": "ukg",
+    "ultipro.ca": "ukg",
+    "ukg.net": "ukg",
+    "saashr.com": "ukg",  # UKG Ready
+    "dayforcehcm.com": "dayforce",
+    "brassring.com": "brassring",
+    "eightfold.ai": "eightfold",
+    "avature.net": "avature",
+    "jobvite.com": "jobvite",
+    "paylocity.com": "paylocity",
+    "adp.com": "adp",
+    "bamboohr.com": "bamboohr",
+    "applytojob.com": "jazzhr",
+    "breezy.hr": "breezy",
+    "recruitee.com": "recruitee",
+    "rippling.com": "rippling",
+    "teamtailor.com": "teamtailor",
+    "pinpointhq.com": "pinpoint",
+    "hibob.com": "hibob",
+    "yello.co": "yello",
+    "comeet.com": "comeet",
+}
 
 # The public page of each supported board. parse_board_link reads these back.
 BOARD_URLS = {
@@ -92,8 +132,24 @@ def parse_board_link(url: str) -> BoardLink | None:
 
     if host in UNSUPPORTED_HOSTS:
         return BoardLink(UNSUPPORTED_HOSTS[host], token=None, supported=False)
-    if host.endswith(WORKDAY_DOMAINS):  # endswith accepts a tuple: any one of them
-        return BoardLink("workday", token=None, supported=False)
+    system = _system_by_domain(host)
+    if system is not None:
+        return BoardLink(system, token=None, supported=False)
+    return None
+
+
+def _system_by_domain(host: str) -> str | None:
+    """Return the system of the UNSUPPORTED_DOMAINS domain the host is, or is under, if any.
+
+    The host is looked up whole, then without its first label, and so on:
+    careers-acme.icims.com, then icims.com. Each step is one dictionary lookup, and whole
+    labels are compared, so notbamboohr.com is not BambooHR.
+    """
+    labels = host.split(".")
+    for start in range(len(labels) - 1):  # stop before the last label: "com" alone is no domain
+        system = UNSUPPORTED_DOMAINS.get(".".join(labels[start:]))
+        if system is not None:
+            return system
     return None
 
 

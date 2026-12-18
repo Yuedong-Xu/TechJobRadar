@@ -90,7 +90,7 @@ def test_a_link_to_an_unsupported_system_is_noted_not_probed(client: httpx.Clien
 
     assert report.tried == []
     assert report.boards == []
-    assert report.note == "careers_url is a workday site, which isn't supported yet"
+    assert report.note == "careers_url is on workday, which isn't supported yet"
 
 
 def test_a_name_is_tried_on_every_ats_until_each_finds_a_board(

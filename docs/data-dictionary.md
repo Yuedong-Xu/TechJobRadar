@@ -28,7 +28,7 @@ One row per tracked job board. A company with boards on two ATSs has two rows.
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `company_id` | bigint, identity | no | Primary key |
-| `source` | text | no | The ATS: `greenhouse`, `lever`, `ashby` or `workable` (Step 10); or `simplify`, a SimplifyJobs list holding many employers' Workday postings |
+| `source` | text | no | The ATS: `greenhouse`, `lever`, `ashby` or `workable` (Step 10); or `simplify`, a SimplifyJobs list holding many employers' postings on systems not fetched directly (Workday; since 2026-12-18 also SmartRecruiters, iCIMS and others, migration 0016) |
 | `board_token` | text | no | The board's name on its ATS, as last written in the watchlist (for `simplify`, the repo name, such as `Summer2027-Internships`) |
 | `name` | text | no | The company name from the watchlist |
 | `last_run_id` | text | yes | The newest run loaded for this board. A file from that run or an older one is skipped, so loading is idempotent and never goes back in time |

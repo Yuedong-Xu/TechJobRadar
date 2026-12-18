@@ -325,7 +325,8 @@ posting in Canada, 11 with one open.
   systematic and/or large-scale data extraction or replication"; whether that policy covers
   SmartRecruiters' APIs wasn't confirmed. It would also have been weaker data: the list has no
   description or pay, and an unknown company returns 200 with `totalFound: 0`, not a 404.
-  Discovery reports its links as a system we don't fetch.
+  Discovery reports its links as a system we don't fetch, and its postings in the SimplifyJobs
+  lists are loaded through `simplify` (below).
 - **Recruitee.** Its docs say every call to the careers-site API must carry a token from
   10 February 2027 ("Deadline for introducing the token to calls is 10 February 2027"), sent as
   `X-Careers-Sites-Token`. Each company makes its own, and calls without one get 401. It would
@@ -339,21 +340,40 @@ posting in Canada, 11 with one open.
   written consent". The most Canadian postings of any ATS left out.
 - **JazzHR.** Only an API with a key; no documented public feed.
 
+None of these is ever sent a request. Their postings that the SimplifyJobs lists carry are
+loaded all the same, through source `simplify` (next section; since 2026-12-18).
+
 ## SimplifyJobs as a job source (`simplify`, Step 7)
 
-The two SimplifyJobs lists are also loaded as a source, for their Workday postings only.
+The two SimplifyJobs lists are also loaded as a source, for their postings on job-board
+systems we don't fetch directly: Workday since Step 7, and since 2026-12-18 every other system
+`techjobradar/discovery/links.py` recognises, such as SmartRecruiters, iCIMS, Oracle, UKG and
+BambooHR (PLAN.md, "Other systems through SimplifyJobs"). No request goes to those systems.
 
 - One board per list. The watchlist token is the repo name (`New-Grad-Positions`,
   `Summer2027-Internships`); the request is the `listings.json` URL in the next section. The
   internship repo is renamed every year: rename the board then, as `docs/runbook.md` says
   (not just the token, which would make a new board).
-- Kept: postings with `active` and `is_visible` true whose `url` is a Workday link. Postings on
-  Greenhouse, Lever and Ashby are left out, because those boards are fetched directly.
+- Kept: postings with `active` and `is_visible` true whose `url` is on a system we recognise
+  but don't fetch (`UNSUPPORTED_HOSTS` and `UNSUPPORTED_DOMAINS` in `links.py`, including the
+  regional Greenhouse and Lever instances). Left out:
+  - postings on Greenhouse, Lever, Ashby and Workable: those boards are fetched directly, so
+    they would be loaded twice;
+  - links to a company's own site (amazon.jobs, stripe.com) or to no system we know. Such a
+    site may front a board we fetch, as stripe.com fronts Stripe's Greenhouse board. On
+    2026-12-18: 1,941 open postings, 78 of them in Canada.
+
+  So each posting comes from one place. When a system becomes supported, its hosts move to
+  `SUPPORTED_HOSTS` and the lists stop loading it with no other change
+  (`docs/adding-a-source.md`).
 - Each posting keeps its employer (`company_name`) in `core.jobs.company_name`, since one board
   holds many employers.
-- Size on 2026-12-04: new grad 894 active Workday postings (43 in Canada or remote), intern
-  1,750 (156).
-- Polled hourly with the other boards: the file is on GitHub, not on Workday.
+- Size on 2026-12-18, open and shown: 4,346 postings (new grad 1,578, intern 2,768).
+  - Workday: 2,507, of them 193 in Canada.
+  - The other 26 systems: 1,839, of them 162 in Canada.
+  - Largest: Oracle 444, iCIMS 287, SmartRecruiters 172, UKG 147.
+  - Most in Canada: Recruitee 34 (mostly Huawei Canada), BambooHR 26, Eightfold 19, iCIMS 15.
+- Polled hourly with the other boards: the file is on GitHub, not on any of those systems.
 - Format check (the file has no documented schema). Every posting must have the fields we
   read with the right type: `id`, `title`, `url`, `company_name` (text), `locations` (list),
   `active`, `is_visible` (true/false), `date_posted` (Unix seconds).
@@ -361,7 +381,7 @@ The two SimplifyJobs lists are also loaded as a source, for their Workday postin
     closes, and the run exits with 1 (alarm `tjr-run-needs-a-look`).
   - A field bad in fewer is a few broken rows (anyone can contribute to the list): those
     postings are left out, and a warning names the field and how many postings it spoils.
-  - A list that suddenly has no Workday postings at all is a suspicious empty (alarm
+  - A list that suddenly has no kept postings at all is a suspicious empty (alarm
     `tjr-suspicious-empty`).
 
 ## Seed sources for discovery

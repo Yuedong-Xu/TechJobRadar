@@ -2,7 +2,14 @@
 
 import pytest
 
-from techjobradar.discovery.links import BoardLink, board_url, parse_board_link
+from techjobradar.discovery.links import (
+    SUPPORTED_HOSTS,
+    UNSUPPORTED_DOMAINS,
+    UNSUPPORTED_HOSTS,
+    BoardLink,
+    board_url,
+    parse_board_link,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,10 +43,51 @@ def test_supported_board_links(url: str, source: str, token: str) -> None:
         ("https://wd5.myworkdaysite.com/recruiting/acme/careers", "workday"),
         ("https://jobs.smartrecruiters.com/Acme", "smartrecruiters"),
         ("https://careers.smartrecruiters.com/Acme/jobs", "smartrecruiters"),
+        # Systems that give each company its own host, as the SimplifyJobs lists link to them.
+        ("https://careers-acme.icims.com/jobs/48349/job", "icims"),
+        ("https://acme.jibeapply.com/jobs/22615", "jibe"),
+        ("https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/job/1", "oracle"),
+        ("https://acme.taleo.net/careersection/2/jobdetail.ftl?job=1", "taleo"),
+        ("https://acme.jobs2web.com/job/Toronto-Data-Analyst/1392040233/", "successfactors"),
+        ("https://recruiting.ultipro.ca/ACM5000ACME/JobBoard/1/OpportunityDetail", "ukg"),
+        ("https://acme.rec.pro.ukg.net/ACM1500ACME/JobBoard/1/OpportunityDetail", "ukg"),
+        ("https://secure4.saashr.com/ta/6052029.careers", "ukg"),
+        ("https://jobs.dayforcehcm.com/en-US/acme/candidateportal/jobs/32050", "dayforce"),
+        ("https://sjobs.brassring.com/TGnewUI/Search/home/HomeWithPreLoad", "brassring"),
+        ("https://acme.eightfold.ai/careers/job/1133912499916", "eightfold"),
+        ("https://acme.avature.net/en_US/careers/JobDetail/61501", "avature"),
+        ("https://jobs.jobvite.com/acme/job/ohs2zfw4", "jobvite"),
+        ("https://recruiting.paylocity.com/Recruiting/Jobs/Details/4372257", "paylocity"),
+        ("https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html", "adp"),
+        ("https://acme.bamboohr.com/careers/235/", "bamboohr"),
+        ("https://acme.applytojob.com/apply/xVVrm9JxSD/Data-Analyst", "jazzhr"),
+        ("https://acme.breezy.hr/p/695264e84c5c/apply", "breezy"),
+        ("https://acme.recruitee.com/o/data-analyst", "recruitee"),
+        ("https://ats.rippling.com/acme/jobs/05ce7384", "rippling"),
+        ("https://acme.na.teamtailor.com/jobs/7652424-data-analyst", "teamtailor"),
+        ("https://acme.pinpointhq.com/en/postings/f8d6b3e3", "pinpoint"),
+        ("https://acme.careers.hibob.com/jobs/2fd6df7d", "hibob"),
+        ("https://acme.yello.co/jobs/0m3IMV1LeGFu8D0t3z_1zQ", "yello"),
+        ("https://www.comeet.com/jobs/acme/43.001/data-analyst/B7.765", "comeet"),
     ],
 )
 def test_unsupported_systems_are_named(url: str, source: str) -> None:
     assert parse_board_link(url) == BoardLink(source, token=None, supported=False)
+
+
+def test_no_unsupported_system_has_the_name_of_a_supported_one() -> None:
+    # The simplify connector loads every unsupported system's postings from the SimplifyJobs
+    # lists, so a supported ATS among them would have each posting loaded twice.
+    unsupported = {*UNSUPPORTED_HOSTS.values(), *UNSUPPORTED_DOMAINS.values()}
+    assert not unsupported & set(SUPPORTED_HOSTS.values())
+
+
+@pytest.mark.parametrize("host", sorted(SUPPORTED_HOSTS))
+def test_another_host_of_a_supported_ats_is_no_unsupported_system(host: str) -> None:
+    # For the same reason: a supported ATS's domain, such as greenhouse.io, must not be an
+    # unsupported domain, or links to its other hosts would be loaded from the lists too.
+    parent = host.split(".", 1)[1]  # greenhouse.io for boards.greenhouse.io
+    assert parse_board_link(f"https://other.{parent}/acme") is None
 
 
 @pytest.mark.parametrize(
@@ -54,6 +102,11 @@ def test_unsupported_systems_are_named(url: str, source: str) -> None:
         # Workable's own short link to a posting (its API's `url` field) leaves the company out.
         "https://apply.workable.com/j/54A244302B",
         "https://apply.workable.com/api/v1/widget/accounts/acme",
+        # A host that only looks like a system's: whole labels are compared.
+        "https://notbamboohr.com/careers",
+        "https://acme.bamboohr.com.example.org/careers",
+        # A company's own jobs site: it may front a board we fetch directly.
+        "https://acme.jobs/en/jobs/1",
     ],
     ids=[
         "own_careers_page",
@@ -64,6 +117,9 @@ def test_unsupported_systems_are_named(url: str, source: str) -> None:
         "not_a_link",
         "workable_short_link",
         "workable_api",
+        "lookalike_domain",
+        "domain_inside_another_host",
+        "company_jobs_domain",
     ],
 )
 def test_other_links_are_not_boards(url: str) -> None:

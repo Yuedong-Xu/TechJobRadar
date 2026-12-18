@@ -97,7 +97,7 @@ def test_a_board_link_or_a_note_needs_no_other_ats(tmp_path: Path) -> None:
                 "careers_url": "https://acmebank.wd3.myworkdayjobs.com/External",
             }
         ),
-        note="careers_url is a workday site, which isn't supported yet",
+        note="careers_url is on workday, which isn't supported yet",
     )
     no_token = SeedReport(Seed(group="g", name="!!!"), note="no token can be made from this name")
 

@@ -64,8 +64,9 @@ export default function JobsPage({ params, isPublic }) {
       <Filters filters={filters} isPublic={isPublic} />
       {isPublic && (
         <p className="muted small">
-          Workday postings from the SimplifyJobs lists are counted on the Market page but not
-          listed here: their lists have no licence to republish.
+          Postings from the SimplifyJobs lists (Workday, SmartRecruiters, iCIMS and other systems
+          we don’t fetch directly) are counted on the Market page but not listed here: the lists
+          have no licence to republish.
         </p>
       )}
 
