@@ -16,6 +16,7 @@ FIXTURE_FILES = {
     "greenhouse": "greenhouse/jobs.json",
     "lever": "lever/postings.json",
     "ashby": "ashby/job_board.json",
+    "workable": "workable/widget.json",
     "simplify": "simplify/listings.json",
 }
 
@@ -77,6 +78,66 @@ def test_an_ashby_job() -> None:
     )
 
 
+def test_a_workable_job() -> None:
+    assert read_posting("workable", fixture_jobs("workable")[2]) == Posting(
+        source_job_id="CB353D4964",  # Workable calls the id "shortcode"
+        title="Contract Manager",
+        location="Toronto, Ontario, Canada",  # written from city, region and country
+        department="Offerings & Transformation",
+        employment_type="Full-time",
+        workplace_type="remote",  # telecommuting true
+        url="https://apply.workable.com/j/CB353D4964",
+        posted_at=datetime(2026, 11, 3, tzinfo=UTC),  # "2026-11-03": only the day, so midnight
+        in_canada=True,
+        in_ontario=True,
+        remote=True,
+        in_gta=True,
+    )
+
+
+def test_workable_jobs_name_every_place_and_say_only_whether_they_are_remote() -> None:
+    postings = [read_posting("workable", job) for job in fixture_jobs("workable")]
+
+    assert [(p.location, p.workplace_type, p.remote, p.in_canada) for p in postings] == [
+        # telecommuting false: not remote, but whether on-site or hybrid isn't said
+        ("Montreal, Quebec, Canada", None, False, True),
+        # listed once for each place in the response, and joined by the connector
+        (
+            "Boston, Massachusetts, United States; Hartford, Connecticut, United States",
+            "remote",
+            True,
+            False,
+        ),
+        ("Toronto, Ontario, Canada", "remote", True, True),
+        ("London, England, United Kingdom", None, False, False),
+    ]
+
+
+def test_a_workable_job_is_known_by_its_shortcode() -> None:
+    assert read_posting("workable", {"shortcode": "54A244302B", "title": "T"}).source_job_id == (
+        "54A244302B"
+    )
+    with pytest.raises(InvalidPosting, match="no id"):
+        read_posting("workable", {"id": "54A244302B", "title": "T"})  # Workable has no "id"
+
+
+def test_a_workable_internships_description_is_read() -> None:
+    intern = {
+        "shortcode": "A1",
+        "title": "Data Engineering Intern",
+        "description": "<p>Python &amp; SQL, for an 8-month co-op starting in Summer 2027.</p>",
+    }
+
+    posting = read_posting("workable", intern)
+
+    assert (posting.skills, posting.duration_months, posting.start_term) == (
+        ["Python", "SQL"],
+        8,
+        "Summer 2027",
+    )
+    assert posting.pay is None  # Workable gives no pay
+
+
 def test_a_simplify_posting() -> None:
     assert read_posting("simplify", fixture_jobs("simplify")[0]) == Posting(
         source_job_id="f7cc19dd-1e8d-4f32-a9ba-f7c2c99e2710",
@@ -110,7 +171,7 @@ def test_a_remote_simplify_posting_in_canada() -> None:
 
 def test_only_simplify_postings_carry_an_employer() -> None:
     # On the other sources the board is the employer: core.companies holds its name.
-    for source in ("greenhouse", "lever", "ashby"):
+    for source in (source for source in FIXTURE_FILES if source != "simplify"):
         assert {read_posting(source, job).company_name for job in fixture_jobs(source)} == {None}
 
 
@@ -182,6 +243,9 @@ def test_a_job_without_an_id_or_title_is_refused(job: Any, reason: str) -> None:
         ("lever", {"id": "a", "text": "T", "createdAt": "1750119374985"}),  # text, not a number
         ("simplify", {"id": "a", "title": "T", "date_posted": "1784073600"}),  # text too
         ("ashby", {"id": "b", "title": "T", "publishedAt": None}),
+        ("workable", {"shortcode": "A1", "title": "T", "published_on": "20 Nov 2024"}),
+        ("workable", {"shortcode": "A1", "title": "T", "published_on": "2024-02-30"}),
+        ("workable", {"shortcode": "A1", "title": "T", "published_on": 20241120}),
     ],
 )
 def test_odd_dates_are_left_empty(source: str, job: dict[str, Any]) -> None:

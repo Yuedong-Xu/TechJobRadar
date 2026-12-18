@@ -57,7 +57,8 @@ Each open posting is in exactly one region, decided in this order (the first tha
 
 remote, hybrid or onsite as the ATS states it; **not stated** when it says nothing or something
 else. Greenhouse and the SimplifyJobs lists never state it, so "not stated" is the largest group
-(59% on 2026-12-17). For "is it remote?" from the location text as well, use the `remote` fact,
+(59% on 2026-12-17). Workable says only whether a job is remote, so its other postings are
+"not stated" too: on-site and hybrid can't be told apart. For "is it remote?" from the location text as well, use the `remote` fact,
 which the Jobs page's Remote filter uses.
 
 ## The Market page
@@ -96,7 +97,7 @@ how many postings it rests on.
 Range"), else the size (under 500 hourly, from 10,000 yearly, between left out). A range that
 can't be pay for its period is dropped rather than guessed ("1 YEAR" for 40 to 51, seen on
 Ashby). Commission ("On Target Earnings") isn't pay. Pay written only in the description is not
-read.
+read, and Workable has no pay field, so its internships never count toward pay.
 
 **Precision checked.** Skills: 40 random matches in Canadian intern descriptions, read in context,
 were all right (2026-12-18). Roles and terms: the rules were refined on the 302 intern titles in

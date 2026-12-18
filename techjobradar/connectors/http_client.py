@@ -120,12 +120,11 @@ def get_with_retries(
             return response
 
         retry_after = retry_after_seconds(response)
-        if retry_after is None:
-            delay = backoff_delay(attempt)
-        elif retry_after <= MAX_RETRY_AFTER_SECONDS:
-            delay = retry_after
-        else:
+        if retry_after is not None and retry_after > MAX_RETRY_AFTER_SECONDS:
             return response
+        # Retry-After is the least we wait, never less than our own backoff: Workable's 429s
+        # say "Retry-After: 0" while its limit still holds, so retrying at once only adds to it.
+        delay = max(retry_after or 0, backoff_delay(attempt))
         logger.warning("Retrying %s in %.1f s after HTTP %d", url, delay, response.status_code)
         sleep(delay)
 

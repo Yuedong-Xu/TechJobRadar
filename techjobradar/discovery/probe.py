@@ -1,13 +1,14 @@
 """Find the job boards each seed company has.
 
 For each seed:
-- If its careers_url names a Greenhouse, Lever or Ashby board, check that board.
+- If its careers_url names a board on a supported ATS, check that board.
 - If the link points to a system we don't fetch, such as Workday, note that.
-- Otherwise guess tokens from the company name and try them on every supported ATS,
-  keeping the first token that finds a board on each ATS.
+- Otherwise guess tokens from the company name and try them on every supported ATS but
+  the links-only ones (LINKS_ONLY), keeping the first token that finds a board on each ATS.
 
-Requests to the same ATS are at least a second apart (PLAN §1.1: probe slowly). Every board
-found comes with hints that help a person check it belongs to the right company.
+Requests to the same ATS are at least a second apart, Workable's five (PLAN §1.1: probe
+slowly). Every board found comes with hints that help a person check it belongs to the right
+company.
 """
 
 import time
@@ -22,17 +23,44 @@ from techjobradar.connectors import ATS_CONNECTORS
 from techjobradar.connectors.base import Connector, FetchResult
 from techjobradar.discovery.links import parse_board_link
 from techjobradar.discovery.tokens import candidate_tokens
+from techjobradar.normalize.fields import strings
 from techjobradar.normalize.location import is_in_canada, job_place
 
-SECONDS_BETWEEN_REQUESTS = 1.0  # to the same ATS
+# The least time between two requests to the same ATS, in seconds, for discover and fetch.
+SECONDS_BETWEEN_REQUESTS = 1.0
+# ATSs that need more. Workable answered 429 to discovery's guesses at about one request every
+# 2 to 3 seconds (2026-12-18), then took one every 4 seconds for 4 minutes without one.
+SLOWER_ATS: dict[str, float] = {"workable": 5.0}
+
+NOT_TRIED = "not tried: it answered HTTP 429 earlier in this run"
+
+# ATSs whose boards come only from links, never from a token guessed from a company name.
+# Workable (decided 2026-12-18): 10 of the first 18 guesses found accounts that exist but
+# are empty (rbc, td, bmo...), surely not those companies', none found a real board, and
+# every guess spends its tight rate limit. Its 241 boards in the SimplifyJobs lists come
+# with links.
+LINKS_ONLY = frozenset({"workable"})
+
+
+def guessed_ats(connectors: Mapping[str, Connector] = ATS_CONNECTORS) -> list[str]:
+    """Return the ATSs a seed known only by its name is tried on, in order."""
+    return [source for source in connectors if source not in LINKS_ONLY]
 
 
 class Throttle:
-    """Keep requests to the same ATS at least `interval` seconds apart."""
+    """Pace the requests to each ATS in one run, and stop asking an ATS that has had enough.
+
+    - Requests to the same ATS are SECONDS_BETWEEN_REQUESTS apart, or its SLOWER_ATS gap.
+      interval, if given, is the gap for every ATS instead (tests pass 0 to never wait).
+    - An ATS that still answers 429 (too many requests) after the client's retries rests
+      for the rest of the run: it gets no more requests, and what it wasn't asked is tried
+      in the next run. The limit isn't documented, so stopping at the first sign of it is
+      the only pace sure to be polite.
+    """
 
     def __init__(
         self,
-        interval: float = SECONDS_BETWEEN_REQUESTS,
+        interval: float | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -40,12 +68,23 @@ class Throttle:
         self.clock = clock
         self.sleep = sleep
         self.last_request: dict[str, float] = {}  # source -> clock time of its last request
+        self.resting: set[str] = set()  # ATSs that answered 429 in this run
+
+    def rest(self, source: str) -> None:
+        """Send no more requests to source in this run: it answered 429 after every retry."""
+        self.resting.add(source)
+
+    def gap(self, source: str) -> float:
+        """Return the least time, in seconds, between two requests to source."""
+        if self.interval is not None:
+            return self.interval
+        return SLOWER_ATS.get(source, SECONDS_BETWEEN_REQUESTS)
 
     def wait(self, source: str) -> None:
-        """Sleep if the last request to source was less than `interval` seconds ago."""
+        """Sleep if the last request to source was less than its gap ago."""
         last = self.last_request.get(source)
         if last is not None:
-            remaining = self.interval - (self.clock() - last)
+            remaining = self.gap(source) - (self.clock() - last)
             if remaining > 0:
                 self.sleep(remaining)
         self.last_request[source] = self.clock()
@@ -96,10 +135,14 @@ def probe_seed(
         if not tokens:
             report.note = "no token can be made from this name"
             return report
-        attempts = [(connector, tokens) for connector in connectors.values()]
+        attempts = [(connectors[source], tokens) for source in guessed_ats(connectors)]
 
     for connector, tokens in attempts:
         for token in tokens:
+            if connector.source in throttle.resting:
+                # An error, so the seed is probed again next run (progress.py).
+                report.errors.append(f"{connector.source}/{token}: {NOT_TRIED}")
+                break
             throttle.wait(connector.source)
             result = connector.fetch(client, token, sleep=sleep)
             report.tried.append(f"{connector.source}/{token}")
@@ -108,6 +151,8 @@ def probe_seed(
                 break  # one board per ATS is enough; skip the other guesses
             if result.status == "failed":
                 report.errors.append(f"{connector.source}/{token}: {result.error}")
+                if result.http_status == 429:
+                    throttle.rest(connector.source)
     return report
 
 
@@ -122,12 +167,16 @@ def _board(connector: Connector, result: FetchResult) -> Board:
         jobs=len(jobs),
         canada_jobs=sum(1 for place in places if is_in_canada(place)),
         locations=list(dict.fromkeys(examples))[:3],  # distinct, in order, at most three
-        board_name=_board_name(jobs),
+        board_name=_board_name(result.payload, jobs),
     )
 
 
-def _board_name(jobs: list[Any]) -> str | None:
-    """Return the company name shown on the board's jobs. Only Greenhouse includes one."""
+def _board_name(payload: Any, jobs: list[Any]) -> str | None:
+    """Return the company name the board shows, where the API gives one: Workable names the
+    account at the top of the response, Greenhouse names the company on each job."""
+    names = strings([payload.get("name")]) if isinstance(payload, dict) else ()
+    if names:
+        return names[0]
     for job in jobs:
         if isinstance(job, dict) and job.get("company_name"):
             return job["company_name"]

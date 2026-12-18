@@ -4,9 +4,9 @@
   its own. Valid entries are returned, and every invalid one is reported with the reason
   instead of being dropped silently (CLAUDE.md rule 8), so one typo doesn't block the rest
   of the list.
-- Discovery's settings, config/discovery.yaml (auto-approval rules, lists to read): all or
-  nothing. Any mistake raises ConfigError, so discovery never runs with settings that were
-  only partly read.
+- Discovery's settings, config/discovery.yaml (auto-approval rules, boards to ignore, lists
+  to read): all or nothing. Any mistake raises ConfigError, so discovery never runs with
+  settings that were only partly read.
 - The alert rules, config/alerts.yaml: all or nothing too, so alerts never go out under
   rules that were only partly read.
 
@@ -31,7 +31,7 @@ ALERTS_FILE = CONFIG_DIR / "alerts.yaml"
 AUTO_WATCHLIST_NAME = "watchlist.auto.yaml"
 
 # The ATS boards plus "simplify", the SimplifyJobs lists (docs/sources.md).
-Source = Literal["greenhouse", "lever", "ashby", "simplify"]
+Source = Literal["greenhouse", "lever", "ashby", "workable", "simplify"]
 
 # Letters, digits, dots, underscores and hyphens: safe to put into a URL path as it is.
 TOKEN_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
@@ -59,6 +59,15 @@ class WatchedBoard(BaseModel):
     name: str = Field(min_length=1)
     source: Source
     token: str = Field(pattern=TOKEN_PATTERN)
+
+
+class IgnoredBoard(WatchedBoard):
+    """A board discovery never approves automatically (config/discovery.yaml), and why.
+
+    It is a watchlist line plus a reason, so a line from the candidates file can be pasted in.
+    """
+
+    reason: str = Field(min_length=1)
 
 
 class AutoApproveRules(BaseModel):
@@ -203,6 +212,26 @@ def load_discovery_rules(path: Path = DISCOVERY_FILE) -> AutoApproveRules:
         return AutoApproveRules.model_validate(section)
     except ValidationError as error:
         raise ConfigError(f"'auto_approve:' in {path} is invalid: {_describe(error)}") from error
+
+
+def load_ignored_boards(path: Path = DISCOVERY_FILE) -> list[IgnoredBoard]:
+    """Return the boards never to approve automatically, or raise ConfigError on any mistake."""
+    entries = _read_section(path, "ignored_boards", list, example=False)
+    boards: list[IgnoredBoard] = []
+    seen: set[tuple[str, str]] = set()  # (source, lower-cased token)
+    for number, entry in enumerate(entries, start=1):
+        try:
+            board = IgnoredBoard.model_validate(entry)
+        except ValidationError as error:
+            message = f"'ignored_boards:' entry {number} in {path} is invalid: {_describe(error)}"
+            raise ConfigError(message) from error
+        key = (board.source, board.token.casefold())
+        if key in seen:
+            board_name = f"{board.source}/{board.token}"
+            raise ConfigError(f"'ignored_boards:' in {path} lists {board_name} twice")
+        seen.add(key)
+        boards.append(board)
+    return boards
 
 
 def load_simplify_lists(path: Path = DISCOVERY_FILE) -> list[SimplifyList]:

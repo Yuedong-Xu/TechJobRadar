@@ -116,7 +116,7 @@ def test_extra_headers_join_the_clients_own_on_every_try(respx_mock: respx.MockR
 def test_waits_as_long_as_retry_after_asks(
     client: httpx.Client, respx_mock: respx.MockRouter
 ) -> None:
-    too_many = httpx.Response(429, headers={"Retry-After": "2"})
+    too_many = httpx.Response(429, headers={"Retry-After": "2"})  # longer than the backoff
     route = respx_mock.get(URL).mock(side_effect=[too_many, httpx.Response(200)])
     waits: list[float] = []
 
@@ -125,6 +125,21 @@ def test_waits_as_long_as_retry_after_asks(
     assert response.status_code == 200
     assert route.call_count == 2
     assert waits == [2]
+
+
+def test_never_retries_sooner_than_its_own_backoff(
+    client: httpx.Client, respx_mock: respx.MockRouter
+) -> None:
+    # Real case (Workable, 2026-12-18): every 429 said "Retry-After: 0" while the limit held.
+    too_many = httpx.Response(429, headers={"Retry-After": "0"})
+    respx_mock.get(URL).mock(side_effect=[too_many, too_many, httpx.Response(200)])
+    waits: list[float] = []
+
+    response = get_with_retries(client, URL, sleep=waits.append)
+
+    assert response.status_code == 200
+    assert len(waits) == 2
+    assert 0.5 <= waits[0] <= 1 and 1 <= waits[1] <= 2  # backoff_delay(0) and (1)
 
 
 def test_gives_up_when_retry_after_is_too_long(

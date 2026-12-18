@@ -163,8 +163,8 @@ def seed_board(seed: Seed) -> tuple[str, str] | None:
 def _probe_order(seeds: list[MergedSeed]) -> list[MergedSeed]:
     """Your own seeds first; then boards, taking turns by ATS; then other name-only seeds.
 
-    Requests to one ATS stay at least a second apart (Throttle), so letting the three ATSs
-    take turns means the next request rarely has to wait.
+    Requests to one ATS are spaced out (Throttle), so letting the ATSs take turns means the
+    next request rarely has to wait.
     """
     yours: list[MergedSeed] = []
     by_ats: dict[str, list[MergedSeed]] = {}

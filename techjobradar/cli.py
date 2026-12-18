@@ -46,6 +46,7 @@ from techjobradar.config import (
     WatchedBoard,
     load_alert_rules,
     load_discovery_rules,
+    load_ignored_boards,
     load_watchlist,
 )
 from techjobradar.connectors import CONNECTORS
@@ -54,7 +55,7 @@ from techjobradar.connectors.http_client import make_client
 from techjobradar.connectors.landing import RAW_DIR, land, read_landed
 from techjobradar.db.connection import connect
 from techjobradar.discovery.approval import judge
-from techjobradar.discovery.probe import SeedReport, Throttle, probe_seed
+from techjobradar.discovery.probe import NOT_TRIED, SeedReport, Throttle, probe_seed
 from techjobradar.discovery.progress import (
     PROBED_NAME,
     RECHECK_AFTER_DAYS,
@@ -176,7 +177,9 @@ def run_discover(
     runs probe only new seeds. Returns 1 if any request failed or a list couldn't be
     downloaded this time, so a scheduler can raise an alarm; the files are written either way.
     """
-    rules = load_discovery_rules(discovery_path)  # a mistake in the rules stops the run here
+    # A mistake in the rules or the ignore list stops the run here, before any request.
+    rules = load_discovery_rules(discovery_path)
+    ignored = {(b.source, b.token.casefold()) for b in load_ignored_boards(discovery_path)}
     throttle = throttle or Throttle()
     started = datetime.now(UTC)
     lists_dir = out_dir / "lists"
@@ -219,7 +222,7 @@ def run_discover(
         key = seed_key(merged.seed)
         report = new[key] if key in new else earlier[key]
         reports.append(dataclasses.replace(report, seed=merged.seed))
-    candidates = judge(reports, rules, watched)
+    candidates = judge(reports, rules, watched, ignored)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"candidates-{started:%Y%m%dT%H%M%SZ}.yaml"
@@ -233,7 +236,7 @@ def run_discover(
     print(
         f"\nDone. Boards found: {len(candidates)}: {verdicts['auto_approved']} auto-approved,"
         f" {verdicts['needs_review']} to review, {verdicts['no_canada_jobs']} without jobs in"
-        f" Canada, {verdicts['already_watched']} already watched."
+        f" Canada, {verdicts['already_watched']} already watched, {verdicts['ignored']} ignored."
         f" Seeds not fully checked: {unchecked}."
     )
     if not gathered.lists_ok:
@@ -339,22 +342,19 @@ def _fetch_and_land(
     """
     connector = CONNECTORS[board.source]
     try:
-        throttle.wait(board.source)
-        result = connector.fetch(client, board.token, sleep=sleep)
+        if board.source in throttle.resting:
+            # The ATS answered 429 earlier in this run. A failed fetch closes nothing, and
+            # the board is fetched again next hour.
+            result = _failed(board, NOT_TRIED)
+        else:
+            throttle.wait(board.source)
+            result = connector.fetch(client, board.token, sleep=sleep)
+            if result.http_status == 429:
+                throttle.rest(board.source)
         raw_file = land(result, run_id, board.name, raw_dir)
     except Exception as error:
         logger.exception("could not fetch or save this board")
-        return FetchResult(
-            source=board.source,
-            token=board.token,
-            url=connector.list_url(board.token),
-            status="failed",
-            http_status=None,
-            job_count=None,
-            payload=None,
-            error=f"{type(error).__name__}: {error}",
-            fetched_at=datetime.now(UTC),
-        )
+        return _failed(board, f"{type(error).__name__}: {error}")
     logger.info(
         "fetched",
         extra={
@@ -366,6 +366,21 @@ def _fetch_and_land(
         },
     )
     return dataclasses.replace(result, payload=None)  # it's saved now; free the memory
+
+
+def _failed(board: WatchedBoard, error: str) -> FetchResult:
+    """Return a failed fetch of board that got no response, saying why."""
+    return FetchResult(
+        source=board.source,
+        token=board.token,
+        url=CONNECTORS[board.source].list_url(board.token),
+        status="failed",
+        http_status=None,
+        job_count=None,
+        payload=None,
+        error=error,
+        fetched_at=datetime.now(UTC),
+    )
 
 
 def _outcome(result: FetchResult) -> str:

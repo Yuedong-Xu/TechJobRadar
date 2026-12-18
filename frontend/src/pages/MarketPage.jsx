@@ -51,7 +51,7 @@ export default function MarketPage({ params }) {
         />
         <BarChart
           title="Remote or not?"
-          note="As the job board states it; Greenhouse and SimplifyJobs never say."
+          note="As the job board states it. Greenhouse and SimplifyJobs never say; Workable says only whether a job is remote."
           rows={data.workplaces.map((row) => ({ ...row, label: row.workplace }))}
         />
       </div>

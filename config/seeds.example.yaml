@@ -8,8 +8,9 @@
 # canadian_tech). Each entry is either:
 #   - just the company name, or
 #   - a name plus careers_url, a link to the company's job board. When the link points
-#     to a Greenhouse, Lever or Ashby board, discovery reads the board from it instead
-#     of guessing it from the name.
+#     to a Greenhouse, Lever, Ashby or Workable board, discovery reads the board from it
+#     instead of guessing it from the name. Names are guessed on Greenhouse, Lever and
+#     Ashby only, so a Workable board is found only from its link.
 #
 # Put a name in quotes if it could be read as something else: a colon inside it,
 # a special first character, or words like Yes, No, On and Off. Example: - "Acme: Labs"

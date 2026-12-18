@@ -1,10 +1,13 @@
 """Prove the loader stores each posting's current state, and that loading is idempotent.
 
-Each test builds landed files (envelopes) in memory for one Greenhouse board, Acme, and loads
-them into the test database (the db fixture in conftest.py).
+Most tests build landed files (envelopes) in memory for one Greenhouse board, Acme, and load
+them into the test database (the db fixture in conftest.py). The SimplifyJobs and Workable
+sections near the end build their own.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -14,6 +17,7 @@ from techjobradar.load.loader import load_envelope
 from techjobradar.ops.runs import new_run_id
 
 T0 = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def job(number: int, title: str = "Data Engineer") -> dict[str, Any]:
@@ -367,6 +371,84 @@ def test_a_corrected_employer_is_overwritten(db: psycopg.Connection) -> None:
 
 
 # What the latest fetch found (migration 0007), for the dashboard's Health page.
+
+
+# --- workable: the response lists a job once for each place; the connector joins them ---
+
+
+def workable_envelope(*, hour: int = 0) -> dict[str, Any]:
+    """A landed file for Genetec's Workable board (the saved response), fetched `hour` hours
+    after T0."""
+    fetched_at = T0 + timedelta(hours=hour)
+    payload = json.loads((FIXTURES / "workable" / "widget.json").read_text(encoding="utf-8"))
+    return {
+        "run_id": new_run_id(fetched_at),
+        "company": "Genetec",
+        "source": "workable",
+        "token": "genetec-inc",
+        "url": "https://apply.workable.com/api/v1/widget/accounts/genetec-inc?details=true",
+        "fetched_at": fetched_at.isoformat(),
+        "status": "success",
+        "http_status": 200,
+        "job_count": 4,  # five entries, four jobs
+        "error": None,
+        "payload": payload,
+    }
+
+
+def test_a_workable_job_listed_in_two_places_is_one_posting(db: psycopg.Connection) -> None:
+    result = load_envelope(db, workable_envelope())
+
+    # Nothing is skipped as a repeated id: the two entries of 7C7D011B1A are one job.
+    assert (result.outcome, result.postings, result.skipped_jobs) == ("loaded", 4, 0)
+    rows = db.execute(
+        "SELECT source_job_id, location, in_gta, remote FROM core.jobs ORDER BY job_id"
+    ).fetchall()
+    assert rows == [
+        ("54A244302B", "Montreal, Quebec, Canada", False, False),
+        (
+            "7C7D011B1A",
+            "Boston, Massachusetts, United States; Hartford, Connecticut, United States",
+            False,
+            True,
+        ),
+        ("CB353D4964", "Toronto, Ontario, Canada", True, True),
+        ("796B7C5211", "London, England, United Kingdom", False, False),
+    ]
+
+
+def test_loading_the_same_workable_file_twice_leaves_identical_tables(
+    db: psycopg.Connection,
+) -> None:
+    file = workable_envelope()
+    load_envelope(db, file)
+    before = snapshot(db)
+
+    result = load_envelope(db, file)
+
+    assert result.outcome == "skipped"
+    assert snapshot(db) == before
+
+
+def test_a_second_workable_run_with_the_same_jobs_changes_only_last_seen(
+    db: psycopg.Connection,
+) -> None:
+    # The joining must give the same posting every time, or each run would rewrite the row.
+    def fields() -> list[tuple[Any, ...]]:
+        return db.execute(
+            "SELECT source_job_id, title, location, workplace_type, posted_at, in_canada,"
+            " in_ontario, in_gta, remote, status, first_seen_at FROM core.jobs ORDER BY job_id"
+        ).fetchall()
+
+    load_envelope(db, workable_envelope(hour=0))
+    before = fields()
+
+    result = load_envelope(db, workable_envelope(hour=1))
+
+    assert (result.outcome, result.new, result.open) == ("loaded", 0, 4)
+    assert fields() == before
+    last_seen = db.execute("SELECT DISTINCT last_seen_at FROM core.jobs").fetchall()
+    assert last_seen == [(T0 + timedelta(hours=1),)]
 
 
 def latest_fetch(db: psycopg.Connection) -> tuple[Any, ...] | None:

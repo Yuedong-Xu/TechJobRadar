@@ -59,4 +59,15 @@ alarm tjr-suspicious-empty "A board with 5 or more open postings returned none; 
 # No data counts as breaching: if nothing runs at all, there is nothing to count.
 alarm tjr-no-load-3h "No load finished for 3 hours: is the schedule on, and did fetch run?" \
     "$NAMESPACE" LoadsFinished $HOUR 3 3 LessThanThreshold 1 breaching
+# fetch requests its boards one after another, and Lambda stops it at 15 minutes (it took
+# 6-10 in December 2026). Warn at 12, while there is still time to split it by source
+# (docs/runbook.md). Lambda's own Duration metric, in milliseconds, the longest in the hour.
+aws cloudwatch put-metric-alarm --region "$REGION" --alarm-name tjr-fetch-slow \
+    --alarm-description "A fetch took over 12 minutes; Lambda stops it at 15. $RUNBOOK" \
+    --namespace AWS/Lambda --metric-name Duration \
+    --dimensions Name=FunctionName,Value=techjobradar-fetch \
+    --statistic Maximum --period $HOUR --evaluation-periods 1 --datapoints-to-alarm 1 \
+    --comparison-operator GreaterThanThreshold --threshold 720000 \
+    --treat-missing-data notBreaching \
+    --alarm-actions "$TOPIC" --tags Key=project,Value=techjobradar
 echo "Metric filters and alarms are in place."

@@ -1,9 +1,10 @@
 """Turn one raw job from any supported ATS into the same small set of fields: a Posting.
 
 Each ATS names its fields differently (docs/sources.md): the title is "title" on Greenhouse
-and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUrl", and so on.
-This module is the one place that knows those names, so the loader can treat every source the
-same way. Values are only tidied (whitespace, one spelling for workplace types), never guessed.
+and Ashby but "text" on Lever, the link is "absolute_url", "hostedUrl" or "jobUrl", even the id
+is "shortcode" on Workable, and so on. This module is the one place that knows those names, so
+the loader can treat every source the same way. Values are only tidied (whitespace, one
+spelling for workplace types), never guessed.
 
 The exception is where a job is: in_canada, in_ontario, in_gta and remote are judged by location.py
 from every location field of the raw job, including fields the location text leaves out,
@@ -14,7 +15,7 @@ import html
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from techjobradar.normalize.fields import clean_text, dicts, get_path, strings
@@ -25,6 +26,8 @@ from techjobradar.normalize.location import (
     is_in_ontario,
     is_remote,
     job_place,
+    workable_place_text,
+    workable_places,
 )
 from techjobradar.normalize.pay import Pay, read_pay
 from techjobradar.normalize.skills import find_skills
@@ -69,10 +72,10 @@ def read_posting(source: str, job: Any) -> Posting:
     """
     if not isinstance(job, dict):
         raise InvalidPosting(f"not a JSON object but {type(job).__name__}")
-    source_job_id = _job_id(job.get("id"))
+    fields = _READERS[source](job)
+    source_job_id = _job_id(fields["id"])
     if source_job_id is None:
         raise InvalidPosting("no id")
-    fields = _READERS[source](job)
     title = clean_text(fields["title"])
     if title is None:
         raise InvalidPosting("no title")
@@ -114,7 +117,7 @@ def description_text(source: str, job: dict[str, Any]) -> str:
     Each ATS has its own (docs/sources.md): Greenhouse's `content` is HTML that is escaped once
     more (`&lt;p&gt;`), so it is unescaped, stripped of tags, then unescaped again for the
     entities inside; Lever splits it into descriptionPlain, lists and additionalPlain; Ashby
-    has descriptionPlain. SimplifyJobs lists have no description.
+    has descriptionPlain; Workable's description is plain HTML. SimplifyJobs lists have none.
     """
     if source == "greenhouse":
         content = job.get("content")
@@ -133,13 +136,16 @@ def description_text(source: str, job: dict[str, Any]) -> str:
     elif source == "ashby":
         plain = job.get("descriptionPlain")
         text = plain if isinstance(plain, str) else ""
+    elif source == "workable":
+        description = job.get("description")  # HTML, escaped once, as HTML always is
+        text = _plain(description) if isinstance(description, str) else ""
     else:
         text = ""
     return " ".join(text.split())
 
 
 def _plain(fragment: str) -> str:
-    """Turn an HTML fragment (Lever's lists) into text: drop the tags, decode the entities."""
+    """Turn HTML (Workable's description) into text: drop the tags, decode the entities."""
     return html.unescape(_TAG.sub(" ", fragment))
 
 
@@ -147,6 +153,7 @@ def _greenhouse(job: dict[str, Any]) -> dict[str, Any]:
     """Greenhouse has no employment or workplace type, and dates in ISO 8601 with an offset."""
     departments = [department.get("name") for department in dicts(job.get("departments"))]
     return {
+        "id": job.get("id"),  # an integer
         "title": job.get("title"),
         "location": get_path(job, "location", "name"),
         "department": _join(departments),
@@ -162,6 +169,7 @@ def _lever(job: dict[str, Any]) -> dict[str, Any]:
     locations = get_path(job, "categories", "allLocations")
     location = _join(locations if isinstance(locations, list) else [])
     return {
+        "id": job.get("id"),  # a UUID
         "title": job.get("text"),
         "location": location or get_path(job, "categories", "location"),
         # department is often missing (11 of 190 Step 2 postings); team is always there.
@@ -178,6 +186,7 @@ def _ashby(job: dict[str, Any]) -> dict[str, Any]:
     """Ashby lists extra places in secondaryLocations; publishedAt is when it was last published."""
     places = [job, *dicts(job.get("secondaryLocations"))]
     return {
+        "id": job.get("id"),  # a UUID, although the docs leave it out
         "title": job.get("title"),
         "location": _join([place.get("location") for place in places]),
         "department": job.get("department"),
@@ -197,6 +206,7 @@ def _simplify(job: dict[str, Any]) -> dict[str, Any]:
     """
     locations = job.get("locations")
     return {
+        "id": job.get("id"),
         "title": job.get("title"),
         "location": _join(locations if isinstance(locations, list) else []),
         "department": job.get("category"),
@@ -209,16 +219,39 @@ def _simplify(job: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _workable(job: dict[str, Any]) -> dict[str, Any]:
+    """Workable calls its id "shortcode", writes each place as city, region and country, and
+    gives dates without a time of day.
+
+    telecommuting says only whether a job is remote. When it isn't, the job may be on-site or
+    hybrid, so the workplace type stays unknown rather than guessed.
+    """
+    return {
+        "id": job.get("shortcode"),
+        "title": job.get("title"),
+        "location": _join([workable_place_text(place) for place in workable_places(job)]),
+        "department": job.get("department"),
+        "employment_type": job.get("employment_type"),
+        "workplace_type": "remote" if job.get("telecommuting") is True else None,
+        "url": job.get("url"),  # https://apply.workable.com/j/<shortcode>
+        "posted_at": _day(job.get("published_on")),
+    }
+
+
+# Each reader returns the same keys: id, title, location, department, employment_type,
+# workplace_type, url and posted_at; simplify adds company_name and terms.
 _READERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "greenhouse": _greenhouse,
     "lever": _lever,
     "ashby": _ashby,
+    "workable": _workable,
     "simplify": _simplify,
 }
 
 
 def _job_id(value: Any) -> str | None:
-    """Return the job's id as text: Greenhouse ids are integers, Lever and Ashby use UUIDs."""
+    """Return the job's id as text: Greenhouse ids are integers, Lever and Ashby use UUIDs,
+    Workable 10-character shortcodes such as "54A244302B"."""
     if isinstance(value, int) and not isinstance(value, bool):  # True is an int in Python
         return str(value)
     return clean_text(value)
@@ -245,6 +278,21 @@ def _iso_time(value: Any) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo is not None else None  # never guess a time zone
+
+
+def _day(value: Any) -> datetime | None:
+    """Read a date without a time of day, such as Workable's "2024-11-20", as midnight UTC.
+
+    Only the day is known, and the day is all that is ever shown (alerts print the UTC date),
+    so midnight UTC keeps it. None if the value isn't a date.
+    """
+    if not isinstance(value, str):
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
 
 
 def _unix_time(value: Any, *, per_second: int) -> datetime | None:

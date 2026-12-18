@@ -6,11 +6,13 @@
 #
 # Each entry:
 #   name:    the company name, as you want it shown.
-#   source:  greenhouse, lever, ashby or simplify.
+#   source:  greenhouse, lever, ashby, workable or simplify.
 #   token:   the board's name in that source's links, for example "discord" in
-#            https://job-boards.greenhouse.io/discord. For simplify, the SimplifyJobs repo
-#            name. The internship repo is renamed every year (Summer2027-Internships, then
-#            Summer2028-...): follow docs/runbook.md to rename the board, not just the token.
+#            https://job-boards.greenhouse.io/discord. Workable tokens are case-sensitive
+#            ("genetec-inc" in https://apply.workable.com/genetec-inc/). For simplify, the
+#            SimplifyJobs repo name. The internship repo is renamed every year
+#            (Summer2027-Internships, then Summer2028-...): follow docs/runbook.md to rename
+#            the board, not just the token.
 #
 # The two simplify entries bring in the Workday postings of the SimplifyJobs lists, because
 # Workday's terms forbid fetching its sites (docs/sources.md).

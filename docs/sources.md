@@ -1,23 +1,26 @@
 # Sources
 
 What each job-board API returns, checked against its official docs and against real calls.
-Last checked on 2026-11-29 with `scripts/api_samples.sh`; trimmed responses are in
-`tests/fixtures/`. When a connector breaks, re-check here first (see the end of this file).
+Greenhouse, Lever and Ashby were last checked on 2026-11-29, Workable on 2026-12-17, with
+`make api-samples` (`scripts/api_samples.sh`); trimmed responses are in `tests/fixtures/`.
+When a connector breaks, re-check here first (see the end of this file). The APIs checked
+and not used, with the reasons, are under "Job-board APIs looked at, not used".
 
 ## At a glance
 
-| | Greenhouse | Lever | Ashby |
-|---|---|---|---|
-| List request | `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true&pay_transparency=true` | `GET https://api.lever.co/v0/postings/{site}?mode=json` | `GET https://api.ashbyhq.com/posting-api/job-board/{board_name}?includeCompensation=true` |
-| Where the jobs are | `jobs` array, plus `meta.total` | The whole response is an array | `jobs` array, plus `apiVersion` |
-| Board doesn't exist | 404, JSON | 404, JSON | 404, plain text (not JSON) |
-| Job ID | `id`, integer | `id`, UUID string | `id`, UUID string (undocumented) |
-| Description in the list | Yes, HTML-escaped | Yes | Yes |
-| Pay in the list | Yes, in cents | Optional field | Yes, in whole currency units |
-| Sample (2026-11-29) | Discord: 30 jobs, 318 KB | Palantir: 305 postings, 5.6 MB | Linear: 30 jobs, 422 KB |
+| | Greenhouse | Lever | Ashby | Workable |
+|---|---|---|---|---|
+| List request | `GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true&pay_transparency=true` | `GET https://api.lever.co/v0/postings/{site}?mode=json` | `GET https://api.ashbyhq.com/posting-api/job-board/{board_name}?includeCompensation=true` | `GET https://apply.workable.com/api/v1/widget/accounts/{subdomain}?details=true` |
+| Where the jobs are | `jobs` array, plus `meta.total` | The whole response is an array | `jobs` array, plus `apiVersion` | `jobs` array, plus `name` and `description` (the company's) |
+| Board doesn't exist | 404, JSON | 404, JSON | 404, plain text (not JSON) | 404, plain text (not JSON) |
+| Job ID | `id`, integer | `id`, UUID string | `id`, UUID string (undocumented) | `shortcode`, 10 characters |
+| Description in the list | Yes, HTML-escaped | Yes | Yes | Yes, HTML (with `details=true`) |
+| Pay in the list | Yes, in cents | Optional field | Yes, in whole currency units | No |
+| Sample | Discord (2026-11-29): 30 jobs, 318 KB | Palantir (2026-11-29): 305 postings, 5.6 MB | Linear (2026-11-29): 30 jobs, 422 KB | Genetec (2026-12-17): 122 jobs in 157 entries, 1.35 MB |
 
-All three return descriptions and pay in the list response, so **one request per company
-per hour is enough**. No per-job detail requests are needed for these sources.
+All four return descriptions in the list response, and all but Workable return pay there,
+so **one request per company per hour is enough**. No per-job detail requests are needed
+for these sources.
 
 ## Greenhouse Job Board API
 
@@ -165,14 +168,101 @@ Docs: <https://developers.ashbyhq.com/docs/public-job-posting-api>.
   spellings as written in the 2026-11-29 bulk run. Discovery treats tokens as case-insensitive
   and keeps the first spelling seen. Whether the lower-case spellings work too wasn't checked.
 
+## Workable widget API
+
+Docs: Workable's help article on its public endpoints,
+<https://help.workable.com/hc/en-us/articles/115012771647>.
+
+**Endpoint**
+- Documented: `GET https://www.workable.com/api/accounts/{subdomain}?details=true`.
+  `details=true` "means you also want to fetch the job descriptions". The article also
+  documents `/locations` and `/departments` (not used).
+- That address answers 302 to
+  `https://apply.workable.com/api/v1/widget/accounts/{subdomain}?details=true`. The connector
+  requests the second address directly: one request instead of two.
+- The subdomain is the path segment of `apply.workable.com/{subdomain}`, and it is
+  case-sensitive: `genetec-inc` works, `Genetec-Inc` gives 404.
+- No authentication.
+
+**Fields**
+- Top level: `name` (the company; discovery shows it as the board name), `description` (the
+  company's, HTML) and `jobs[]`.
+- Per job: `shortcode` (the stable ID; there is no `id`), `title`, `code`, `department`,
+  `employment_type` (`Full-time`, `Contract`, `Temporary` or empty), `telecommuting` (true or
+  false), `url` (`https://apply.workable.com/j/{shortcode}`), `shortlink`, `application_url`,
+  `published_on` and `created_at` (a date only, such as `2024-11-20`), `country`, `city`,
+  `state`, `education`, `experience`, `function`, `industry`, and `description` (HTML, only
+  with `details=true`).
+- `locations[]`: `country`, `countryCode` (ISO 3166-1 alpha-2), `city`, `region`, `hidden`.
+- No pay field.
+
+**Limits**
+- No limit is documented for the public endpoints (Workable's authenticated API allows
+  "10 requests per 10 seconds"), but there is one, and it is stricter. On 2026-12-18
+  discovery's guesses, about one request every 2 to 3 seconds, got HTTP 429 from Cloudflare
+  after about 25 requests, and the limit lifted about 4 minutes after the last one. One
+  request every 4 seconds for 4 minutes (60 requests) got none, but a discovery run started
+  right after it got 429 within its first few Workable requests, 5 seconds apart. So the
+  limit also counts a longer window, whose size wasn't measured.
+- The 429s say `Retry-After: 0` while the limit still holds. The client never waits less than
+  its own backoff (DEVLOG, 2026-12-18).
+- Discover and fetch leave 5 seconds between two Workable requests (`SLOWER_ATS` in
+  `techjobradar/discovery/probe.py`). The next discovery run, 10 minutes after the last 429,
+  made 250 Workable requests at that pace (230 of them in one 19-minute stretch) and got no
+  429. Each board is fetched once an hour.
+- An ATS that still answers 429 after the client's retries is asked nothing more in that run
+  (`Throttle.rest`, for every ATS). Discover records the seeds it skipped as not tried, so the
+  next run probes them; fetch records the boards it skipped as failed, so nothing on them is
+  closed, and fetches them the next hour.
+
+**Terms**
+- Workable's terms of service (last updated 2026-11-24) bind its customers. They say nothing
+  about reading the public endpoints, scraping or robots, and there are no terms for
+  visitors.
+- `apply.workable.com/robots.txt` allows everything (an empty `Disallow:`) and says
+  `Content-Signal: search=yes, ai-input=yes, ai-train=no`. `www.workable.com/robots.txt`
+  disallows only `/user_password_resets`, `/admin`, `/auth/google` and `/j/`.
+- So Workable is fetched (decided 2026-12-17, Step 10).
+
+**Quirks**
+- **A job is listed once for each place.** The entries share the `shortcode`; only `city`,
+  `state`, `country` and `locations` differ. Genetec on 2026-12-17: 157 entries, 122 jobs, 18
+  of them listed more than once (up to 5 times). The connector joins the entries into one job
+  that keeps every place in `locations` (`extract_jobs`), so the loader sees each job once and
+  `job_count` counts jobs, not entries. The raw file keeps the response as it came.
+- The 404 body for a missing account is the plain text `Not Found`, like Ashby's. An account
+  that exists but has no jobs answers 200 with an empty list, and guessed names often find one:
+  on 2026-12-18, 10 of 18 names tried were empty accounts, among them `rbc`, `td` and `bmo`,
+  surely not the banks'. So discovery takes Workable boards only from links and never guesses
+  a name there (`LINKS_ONLY` in `techjobradar/discovery/probe.py`, decided 2026-12-18): a guess
+  spends the tight rate limit, and a guessed board is never tracked without my review anyway.
+- Some accounts are recruiters that post other companies' jobs, hundreds at a time: Weekday AI
+  (996 jobs), Fuku (956), Raydar (917) and HireHawk (63) on 2026-12-18, together 46, 3, 21 and
+  1 in Canada. Their links come from the SimplifyJobs lists, so they pass the rules; they are
+  listed under `ignored_boards` in `config/discovery.yaml` instead (PLAN §1.1).
+- `telecommuting` says only whether a job is remote. False covers on-site and hybrid, so the
+  stored workplace type is `remote` or not stated, never `onsite` or `hybrid`.
+- Dates have no time of day. `published_on` is stored as midnight UTC, so show it as a UTC
+  date: in Toronto time it would fall on the evening before.
+- Each place is structured (city, region, country), so the location text is written from it,
+  one "City, Region, Country" per place, such as `Toronto, Ontario, Canada`.
+- The top-level `city`, `state` and `country` describe only the first place; they are read
+  only when `locations` is empty.
+- `/j/{shortcode}` links don't name the company, so discovery can't read a board from them.
+  Paste the company's page (`apply.workable.com/{subdomain}/`) instead.
+- Size: Genetec 1.35 MB with descriptions (105 KB without); Mila 14 entries, 161 KB.
+
 ## Rules that follow
 
-- **Board exists?** HTTP 404 means the board doesn't exist, for all three sources. HTTP 200
+- **Board exists?** HTTP 404 means the board doesn't exist, for all four sources. HTTP 200
   means it exists, even when the job list is empty.
 - **Status before body.** Look at the status code first, and parse JSON only after a 200.
-- **One request per company per hour** gets descriptions and pay for all three sources.
+- **One request per company per hour** gets descriptions, and pay where the source has it,
+  for all four sources.
+- **One job, one entry.** If a source lists a job more than once (Workable: once for each
+  place), the connector joins the entries, so the loader sees each ID once.
 - **Pay units differ.** Greenhouse uses cents; Lever and Ashby use whole units. Normalise
-  before comparing.
+  before comparing. Workable has no pay.
 - **"No pay" comes in three forms:** a missing key (Lever), null (Ashby summaries) and an
   empty list (Greenhouse). Treat them all as "no pay".
 - **On-target earnings are not base salary.** Keep the Greenhouse range `title` so the two
@@ -208,6 +298,46 @@ says to respect each source's terms.
   `siteMap.xml` with 100 job links (URL only).
 - `td.wd3.myworkdayjobs.com/robots.txt`: HTTP 429 with a "Security Check" page. Bot
   protection, before any job request.
+
+## Job-board APIs looked at, not used (Step 10, 2026-12-17)
+
+Step 10 checked each candidate's official docs, terms and robots.txt before building
+anything (hard rule 5), then counted its boards in the SimplifyJobs lists (cached
+2026-11-30). Only Workable passed (section above): 241 boards, 27 of them ever with a
+posting in Canada, 11 with one open.
+
+| ATS | Why not | Boards in the lists | Ever with a posting in Canada |
+|---|---|---|---|
+| SmartRecruiters | robots.txt allows only LinkedIn's crawler | 221 | 23 (4 open, mostly Ubisoft) |
+| Recruitee | a per-company token from 2027-02-10 | 6 | 2 |
+| Breezy HR | no documented public feed | 9 | 1 |
+| Personio | allowed, but no boards in the lists | 0 | 0 |
+| BambooHR | needs a key; its terms forbid scraping | 112 | 36 (25 open) |
+| JazzHR | needs a key | 191 | 15 |
+
+- **SmartRecruiters.** The Posting API (`GET https://api.smartrecruiters.com/v1/companies/{id}/postings`)
+  is documented as letting "our customers" build their own career sites.
+  `api.smartrecruiters.com/robots.txt` says `User-agent: LinkedInBot` / `Allow: /v1/companies/`,
+  then `User-agent: *` / `Disallow: /`: every other client is asked to stay out. As with
+  Workday, robots.txt counts as part of a source's terms, so it isn't fetched.
+  SmartRecruiters belongs to SAP, whose API Policy (v.4.2026a, §2.2) prohibits API use for
+  "competitive analysis" or outside the documented use, and "scraping, harvesting, or
+  systematic and/or large-scale data extraction or replication"; whether that policy covers
+  SmartRecruiters' APIs wasn't confirmed. It would also have been weaker data: the list has no
+  description or pay, and an unknown company returns 200 with `totalFound: 0`, not a 404.
+  Discovery reports its links as a system we don't fetch.
+- **Recruitee.** Its docs say every call to the careers-site API must carry a token from
+  10 February 2027 ("Deadline for introducing the token to calls is 10 February 2027"), sent as
+  `X-Careers-Sites-Token`. Each company makes its own, and calls without one get 401. It would
+  stop working two months after it was built.
+- **Breezy HR.** Every documented endpoint (`https://api.breezy.hr/v3`) needs a personal access
+  token. The `/json` feed some career sites use isn't documented.
+- **Personio.** A documented public XML feed (`https://{company}.jobs.personio.de/xml?language=en`),
+  but its customers are mostly European, and none of its boards are in the lists.
+- **BambooHR.** The job openings endpoint needs an API key, and the Developer Terms (§12)
+  forbid users to "scrape or crawl BambooHR interfaces or content without BambooHR's prior
+  written consent". The most Canadian postings of any ATS left out.
+- **JazzHR.** Only an API with a key; no documented public feed.
 
 ## SimplifyJobs as a job source (`simplify`, Step 7)
 
@@ -350,19 +480,24 @@ automated searching, so this stays a by-hand source.
 - What an existing board with no open jobs returns. Expected: 200 with an empty list.
 - Whether Ashby's public API ever returns unlisted jobs (`isListed: false`). The sample had
   none.
-- How each API signals rate limiting: status 429? `Retry-After` in seconds or as a date?
+- How Greenhouse, Lever and Ashby signal rate limiting: status 429? `Retry-After` in seconds
+  or as a date? (Workable: 429 with `Retry-After: 0`, see its section.)
 - Which API host serves Greenhouse's regional boards (`job-boards.eu.greenhouse.io`). Until it
   is checked, discovery reports them as unsupported, like Lever's EU instance.
 - What rate limit `raw.githubusercontent.com` applies to downloads without a GitHub token.
 - How the Ashby API takes a board name with a space in it, such as
   `jobs.ashbyhq.com/Dominion%20Dynamics` (found by search). The link reader doesn't accept
   such names yet.
+- The size of Workable's longer rate-limit window, and what a location with `hidden: true`
+  means. None was seen; every place is used for now.
+- Rippling (179 boards in the lists, 23 ever in Canada, 2 open): its terms and API weren't
+  checked in Step 10.
 
 ## How to re-check
 
-1. Run `sh scripts/api_samples.sh you@example.org` from the project folder. It calls each list
-   API once for a real board and once for a missing one, and saves the raw responses to
-   `data/samples/` (gitignored).
+1. Run `make api-samples` from the project folder. It calls each list API once for a real
+   board and once for a missing one, with `TJR_CONTACT_EMAIL` from `.env` in the User-Agent,
+   and saves the raw responses to `data/samples/` (gitignored).
 2. Compare the responses with this file, for example with
    `jq '.jobs[0] | keys' data/samples/greenhouse-discord.json`.
 3. Update this file, and refresh `tests/fixtures/` if a response's shape changed

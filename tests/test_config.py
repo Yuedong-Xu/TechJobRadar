@@ -21,6 +21,7 @@ from techjobradar.config import (
     ConfigError,
     load_alert_rules,
     load_discovery_rules,
+    load_ignored_boards,
     load_seeds,
     load_simplify_lists,
     load_watchlist,
@@ -126,7 +127,9 @@ def test_bad_watchlist_entries_are_reported_and_the_rest_kept(tmp_path: Path) ->
     assert [(board.source, board.token) for board in boards] == [("greenhouse", "acme")]
     reasons = {problem.where: problem.reason for problem in problems}
     assert reasons == {
-        "entry 2": "source: Input should be 'greenhouse', 'lever', 'ashby' or 'simplify'",
+        "entry 2": (
+            "source: Input should be 'greenhouse', 'lever', 'ashby', 'workable' or 'simplify'"
+        ),
         "entry 3": "token: String should match pattern '^[A-Za-z0-9][A-Za-z0-9._-]*$'",
         "entry 4": "token: Field required",
         "entry 5": "duplicate board greenhouse/ACME",
@@ -156,6 +159,7 @@ def test_committed_discovery_settings_are_valid() -> None:
     # discovery.yaml is committed as it is, with no .example copy, so test the real file.
     # Each loader raises ConfigError if anything in its section is wrong.
     load_discovery_rules(DISCOVERY_FILE)
+    load_ignored_boards(DISCOVERY_FILE)
     load_simplify_lists(DISCOVERY_FILE)
     load_yc_oss(DISCOVERY_FILE)
 
@@ -220,6 +224,65 @@ def test_any_mistake_in_discovery_rules_raises(tmp_path: Path, text: str, messag
 def test_missing_discovery_rules_say_to_restore_them(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="restore it with `git restore config/discovery.yaml`"):
         load_discovery_rules(tmp_path / "discovery.yaml")
+
+
+def test_ignored_boards_come_from_the_file(tmp_path: Path) -> None:
+    path = write_yaml(
+        tmp_path,
+        """
+        ignored_boards:
+          - {name: Agency, source: workable, token: agency-1, reason: a recruiter}
+          - {name: Other, source: greenhouse, token: other, reason: posts for its clients}
+        """,
+    )
+
+    boards = load_ignored_boards(path)
+
+    assert [(b.name, b.source, b.token, b.reason) for b in boards] == [
+        ("Agency", "workable", "agency-1", "a recruiter"),
+        ("Other", "greenhouse", "other", "posts for its clients"),
+    ]
+
+
+def test_an_empty_ignore_list_ignores_nothing(tmp_path: Path) -> None:
+    assert load_ignored_boards(write_yaml(tmp_path, "ignored_boards:\n")) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "ignored_boards: [{name: A, source: workable, token: a}]",
+            r"entry 1 in .* is invalid: reason: Field required",
+        ),
+        (
+            "ignored_boards: [{name: A, source: workable, token: a, reason: '  '}]",
+            "reason: String should have at least 1 character",
+        ),
+        (
+            "ignored_boards: [{name: A, source: indeed, token: a, reason: r}]",
+            "source: Input should be",
+        ),
+        (
+            "ignored_boards: [{name: A, source: workable, token: a, reason: r},"
+            " {name: A, source: workable, token: A, reason: r}]",
+            "lists workable/A twice",  # tokens match in any case, as everywhere else
+        ),
+        ("ignored_boards: {name: A}", "has the wrong shape"),
+        ("auto_approve: {}", "needs a top-level 'ignored_boards:' section"),
+    ],
+    ids=[
+        "no_reason",
+        "blank_reason",
+        "unknown_source",
+        "same_board_twice",
+        "not_a_list",
+        "no_section",
+    ],
+)
+def test_any_mistake_in_the_ignore_list_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_ignored_boards(write_yaml(tmp_path, text))
 
 
 def test_simplify_lists_come_from_the_file(tmp_path: Path) -> None:

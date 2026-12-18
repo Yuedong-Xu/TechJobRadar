@@ -67,12 +67,44 @@ def job_place(source: str, job: Any) -> Place:
         return Place(
             strings(texts), strings(countries), _remote(job), strings(regions), strings(localities)
         )
+    if source == "workable":
+        # Each text is written from one place's city, region and country, such as "Toronto,
+        # Ontario, Canada", so it keeps a city with its own region. regions and localities stay
+        # empty: as flat lists they would let Ottawa's "Ontario" vouch for Burlington, Vermont
+        # in a job listed in both. telecommuting says only whether the job is remote; false
+        # covers on-site and hybrid, and both count as not remote, as hybrid does elsewhere.
+        places = workable_places(job)
+        countries = [place.get(key) for place in places for key in ("countryCode", "country")]
+        telecommuting = job.get("telecommuting")
+        return Place(
+            strings([workable_place_text(place) for place in places]),
+            strings(countries),
+            telecommuting if isinstance(telecommuting, bool) else None,
+        )
     if source == "simplify":
         # locations[] are tidy texts such as "Toronto, ON, Canada" or "Remote in Canada";
         # there is no country or workplace field, so the texts decide everything.
         locations = job.get("locations")
         return Place(strings(locations if isinstance(locations, list) else []), (), None)
     return NOWHERE
+
+
+def workable_places(job: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return a Workable job's places: its locations[], or its top-level fields if that's empty.
+
+    Workable lists a job once for each place; the connector joins those entries, so locations[]
+    holds every place. city, state and country at the top describe only the first one.
+    """
+    places = dicts(job.get("locations"))
+    if places:
+        return places
+    first = {"city": job.get("city"), "region": job.get("state"), "country": job.get("country")}
+    return [first] if strings(list(first.values())) else []
+
+
+def workable_place_text(place: dict[str, Any]) -> str:
+    """Write a Workable place as its job page does, such as "Toronto, Ontario, Canada"."""
+    return ", ".join(strings([place.get("city"), place.get("region"), place.get("country")]))
 
 
 # Structured country values that mean Canada: the ISO 3166 alpha-2 and alpha-3 codes, and the

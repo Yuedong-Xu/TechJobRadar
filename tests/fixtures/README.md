@@ -1,7 +1,8 @@
 # Test fixtures
 
-Real API responses, trimmed for tests. Fetched on 2026-11-29 with `sh scripts/api_samples.sh`.
-The full responses stay in `data/samples/`, which is gitignored.
+Real API responses, trimmed for tests. Fetched with `make api-samples` (`scripts/api_samples.sh`):
+Greenhouse, Lever and Ashby on 2026-11-29, Workable on 2026-12-17. The full responses stay in
+`data/samples/`, which is gitignored.
 
 | File | Request | Contents |
 |---|---|---|
@@ -11,6 +12,8 @@ The full responses stay in `data/samples/`, which is gitignored.
 | `lever/not_found.json` | The same request for the site `techjobradar-no-such-board` | The HTTP 404 body, unchanged. |
 | `ashby/job_board.json` | `GET https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true` | 2 of 30 jobs: one with compensation, one without. |
 | `ashby/not_found.txt` | The same request for the board `techjobradar-no-such-board` | The HTTP 404 body, unchanged. It is plain text, not JSON. |
+| `workable/widget.json` | `GET https://apply.workable.com/api/v1/widget/accounts/genetec-inc?details=true` | 5 of 157 entries (122 jobs): a job in Montreal, a remote job in Toronto, an internship in London, and one job listed twice (Boston and Hartford), which the connector joins into one. |
+| `workable/not_found.txt` | The same request for the account `techjobradar-no-such-board` | The HTTP 404 body, unchanged. It is plain text. |
 | `simplify/listings.json` | `GET https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json` (cached copy of 2026-12-04) | 4 of 18,269 postings, unchanged: two open Workday postings (Ottawa and Pennsylvania), one closed Workday posting, and one open Greenhouse posting. The connector keeps the first two. |
 | `simplify/not_found.txt` | The same request for the repo `techjobradar-no-such-board`, 2026-12-04 | The HTTP 404 body, unchanged. It is plain text. |
 
@@ -24,5 +27,6 @@ job descriptions (CLAUDE.md rule 6). Everything else is exactly as the API retur
   `descriptionPlain`, `additional`, `additionalPlain`, and the heading and items of each
   `lists` entry.
 - Ashby: `descriptionHtml` and `descriptionPlain`.
+- Workable: each job's `description`, and the account's own `description` (the company's text).
 
 What each API returns, and where it differs from its docs, is in `docs/sources.md`.

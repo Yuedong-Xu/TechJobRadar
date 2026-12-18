@@ -28,8 +28,10 @@ HEADER = """\
 #   no_canada_jobs   too few postings in Canada for now: not tracked, checked again after
 #                    {recheck_days} days.
 #   already_watched  in config/watchlist.yaml already.
+#   ignored          under ignored_boards in config/discovery.yaml, with the reason there:
+#                    never tracked automatically.
 # The text after # helps you check a board: its jobs, how many are in Canada, example
-# locations, and the company name it shows (Greenhouse only).
+# locations, and the company name it shows (Greenhouse and Workable only).
 """
 
 AUTO_HEADER = """\
@@ -44,6 +46,7 @@ BOARD_SECTIONS: list[Verdict] = [
     "needs_review",
     "no_canada_jobs",
     "already_watched",
+    "ignored",
 ]
 
 

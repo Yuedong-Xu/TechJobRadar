@@ -124,6 +124,27 @@ another ATS, update the watchlist and `make upload-config`.
 **Fix:** turn back on what was off. Missed runs need no backfill: the next run fetches every
 open posting again. Only postings that opened and closed inside the gap are never seen.
 
+### tjr-fetch-slow: a fetch took over 12 minutes
+
+**Means:** the hourly fetch is close to Lambda's 15-minute limit (it took 6 to 10 minutes in
+December 2026). At 15 minutes Lambda stops it: `tjr-lambda-errors` fires, the boards not
+reached yet aren't fetched, and no run marker is written, so nothing is loaded that hour.
+
+**Check:**
+1. How long it took: `aws logs tail /aws/lambda/techjobradar-fetch --since 1h` ends with
+   Lambda's `REPORT` line (`Duration: … ms`).
+2. Why: each board's `fetched` line carries its time, so the gaps show which boards or
+   sources were slow. Look for `Retrying … after HTTP 429` lines (a source limiting us:
+   Workable did, in discovery) and for a jump in the board count after `make discover`. A
+   source that still answers 429 after the retries is asked nothing more that hour: its other
+   boards are recorded as failed with "not tried: it answered HTTP 429 earlier in this run",
+   so nothing on them is closed, and they are fetched the next hour.
+
+**Fix:** split the fetch by source, one invocation and schedule per group of sources (the
+fetch handler would take `{"sources": [...]}`; not built yet, as one run still fits). Until
+then, a source that keeps answering 429 can be paced more slowly (`SLOWER_ATS` in
+`techjobradar/discovery/probe.py`), at the cost of a longer fetch.
+
 ## The dashboard
 
 https://d20wxwtekqqf15.cloudfront.net (Step 8; how it is built: `docs/aws-setup.md` §9). It
@@ -168,6 +189,7 @@ for the page.
 | **Switch off** | Disable both schedules: Scheduler → `tjr-fetch-hourly` and `tjr-notify-hourly` → Disable. Nothing is deleted. **RDS keeps billing** (about $15 a month) until it is stopped (Actions → Stop temporarily; AWS restarts it after 7 days) or deleted (turn deletion protection off first) |
 | **Switch on** | Enable both schedules. The next hour runs |
 | Change the watchlist or alert rules | Edit `config/`, then `make upload-config`. The next run uses them |
+| Stop tracking a board that passes the discovery rules (a recruiter, say) | Add it to `ignored_boards` in `config/discovery.yaml` with the reason, run `make discover`, then `make upload-config`. The postings already loaded stay open, and the Health page shows the board as stale |
 | Deploy code | Commit, then `make deploy`: builds, pushes `techjobradar:<commit>`, updates all four functions. Then check the next run's logs |
 | Roll back | Point the functions at an older image: `aws lambda update-function-code --function-name techjobradar-<name> --image-uri <account>.dkr.ecr.ca-central-1.amazonaws.com/techjobradar:<older commit>`, for each function. ECR keeps the last 5 |
 | Add a migration | Add `sql/migrations/000N_….sql`, test locally, `make deploy`, then invoke migrate: `aws lambda invoke --function-name techjobradar-migrate --payload '{}' --cli-binary-format raw-in-base64-out out.json`. It reports what it applied. Deploy between runs (for example at :30) and invoke migrate straight away: the new code may write a column the old schema lacks, and the next :00 load would fail |

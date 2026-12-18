@@ -12,6 +12,9 @@ year), in whole currency units. Pay written only in the description is not read.
 - Ashby: compensation.summaryComponents[], the "Salary" component, with its interval ("1 HOUR",
   "1 YEAR"...).
 
+Workable's public endpoint has no pay field, and SimplifyJobs lists have none, so read_pay
+gives None for both.
+
 A range that can't be pay for its period is left out rather than guessed at: real data had
 "1 YEAR" for 40 to 51, surely hourly (Rivian on Ashby, 2026-12-18). The limits are wide on
 purpose; they only catch a period that doesn't fit the numbers.

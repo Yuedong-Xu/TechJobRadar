@@ -90,6 +90,63 @@ def test_ashby_reads_the_region_of_every_address() -> None:
     )
 
 
+def test_workable_reads_every_place() -> None:
+    # The connector has joined the entries Workable lists once for each place.
+    job = {
+        "city": "Boston",  # the top-level fields describe only the first place
+        "state": "Massachusetts",
+        "country": "United States",
+        "telecommuting": True,
+        "locations": [
+            {"country": "United States", "countryCode": "US", "city": "Boston",
+             "region": "Massachusetts", "hidden": False},
+            {"country": "Canada", "countryCode": "CA", "city": "Toronto", "region": "Ontario",
+             "hidden": False},
+        ],
+    }  # fmt: skip
+
+    assert job_place("workable", job) == Place(
+        texts=("Boston, Massachusetts, United States", "Toronto, Ontario, Canada"),
+        countries=("US", "United States", "CA", "Canada"),
+        remote=True,
+    )
+
+
+def test_workable_without_locations_uses_the_top_level_fields() -> None:
+    job = {"city": "Montreal", "state": "Quebec", "country": "Canada", "telecommuting": False}
+
+    assert job_place("workable", job) == Place(
+        texts=("Montreal, Quebec, Canada",), countries=("Canada",), remote=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("places", "expected"),
+    [
+        ([("Toronto", "Ontario", "Canada")], (True, True, True)),
+        ([("Markham", "Ontario", "Canada")], (True, True, True)),  # also a town in Illinois
+        ([("Ottawa", "Ontario", "Canada")], (True, True, False)),
+        ([("London", "England", "United Kingdom")], (False, False, False)),
+        # Ottawa's region must not vouch for Burlington, Vermont.
+        ([("Burlington", "Vermont", "United States"), ("Ottawa", "Ontario", "Canada")],
+         (True, True, False)),
+    ],
+    ids=["toronto", "markham", "ottawa", "london_england", "burlington_vermont_and_ottawa"],
+)  # fmt: skip
+def test_a_workable_city_counts_with_its_own_region(
+    places: list[tuple[str, str, str]], expected: tuple[bool, bool, bool]
+) -> None:
+    job = {
+        "locations": [
+            {"city": city, "region": region, "country": country} for city, region, country in places
+        ]
+    }
+
+    place = job_place("workable", job)
+
+    assert (is_in_canada(place), is_in_ontario(place), is_in_gta(place)) == expected
+
+
 def test_simplify_reads_every_location_text() -> None:
     job = {"locations": ["Remote in Canada", "Vancouver, BC, Canada"]}
 
@@ -105,9 +162,17 @@ def test_simplify_reads_every_location_text() -> None:
         ("lever", "not a job"),
         ("ashby", {"address": [], "secondaryLocations": "oops", "workplaceType": "Unknown"}),
         ("simplify", {"locations": "Toronto, ON, Canada"}),  # text, not a list
+        ("workable", {"locations": "Toronto", "city": 7, "telecommuting": "yes"}),
         ("workday", {"location": "Toronto, ON"}),
     ],
-    ids=["none", "a_string", "fields_of_the_wrong_shape", "locations_not_a_list", "unknown_source"],
+    ids=[
+        "none",
+        "a_string",
+        "fields_of_the_wrong_shape",
+        "locations_not_a_list",
+        "workable_fields_of_the_wrong_shape",
+        "unknown_source",
+    ],
 )
 def test_broken_or_unknown_jobs_are_nowhere(source: str, job: object) -> None:
     assert job_place(source, job) == NOWHERE

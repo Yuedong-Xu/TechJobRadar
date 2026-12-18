@@ -1,9 +1,11 @@
 # Seed links: job-board links for `make discover` to check, one per line.
 #
 # Copy this file to config/seed_links.txt (gitignored, because it shows where you're
-# looking) and paste links to Greenhouse, Lever or Ashby boards or postings, for example
-# from a search such as  site:jobs.ashbyhq.com Toronto. Discovery reads the board from each
-# link, so nothing has to be guessed.
+# looking) and paste links to Greenhouse, Lever, Ashby or Workable boards or postings, for
+# example from a search such as  site:jobs.ashbyhq.com Toronto. Discovery reads the board
+# from each link, so nothing has to be guessed. For Workable, paste the company's page
+# (apply.workable.com/acme/): its short job links (apply.workable.com/j/...) don't name the
+# company.
 #
 # Blank lines and lines starting with # are skipped, and text after " #" is a note.
 # Other links (Workday, a company's own careers page) are reported, not checked.
@@ -11,3 +13,4 @@
 https://jobs.ashbyhq.com/linear
 https://job-boards.greenhouse.io/discord/jobs/8945798002   # a posting link works too
 jobs.lever.co/palantir                                     # so does a link without https
+https://apply.workable.com/genetec-inc/

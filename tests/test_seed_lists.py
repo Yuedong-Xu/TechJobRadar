@@ -130,6 +130,7 @@ def test_the_example_links_file_is_valid() -> None:
         ("linear", "https://jobs.ashbyhq.com/linear"),
         ("discord", "https://job-boards.greenhouse.io/discord/jobs/8945798002"),
         ("palantir", "https://jobs.lever.co/palantir"),
+        ("genetec-inc", "https://apply.workable.com/genetec-inc/"),
     ]
     assert problems == []
 
