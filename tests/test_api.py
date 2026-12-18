@@ -403,10 +403,13 @@ def test_the_intern_market_of_the_gta(api: TestClient, db: psycopg.Connection) -
                           "p25_hourly_cad": 22.25, "p75_hourly_cad": 26.75}  # fmt: skip
     assert gta["skills"][0] == {
         "skill": "Python",
+        "category": "Languages",
         "postings": 6,
         "described_postings": 10,
         "share": 0.6,
     }
+    languages = next(c for c in gta["skill_categories"] if c["category"] == "Languages")
+    assert (languages["postings"], len(gta["skill_categories"])) == (6, 12)
     assert len(gta["roles"]) == 15 and len(gta["durations"]) == 5
     assert [t["term"] for t in gta["terms"]] == ["Summer 2027", "Not stated"]
 

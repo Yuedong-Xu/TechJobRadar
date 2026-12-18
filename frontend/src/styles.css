@@ -493,3 +493,34 @@ details.card summary h2 {
 details[open].card summary {
   margin-bottom: 12px;
 }
+
+/* Interns: every skill, grouped by kind */
+
+.skill-groups {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.skill-group {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 8px 16px;
+  align-items: start;
+}
+
+.skill-group dt {
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding-top: 2px;
+}
+
+.skill-group dd {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .skill-group {
+    grid-template-columns: 1fr;
+  }
+}

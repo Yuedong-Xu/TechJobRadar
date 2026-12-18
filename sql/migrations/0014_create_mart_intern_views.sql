@@ -239,6 +239,86 @@ COMMENT ON COLUMN mart.intern_pay.median_hourly_cad IS 'The median of their hour
 COMMENT ON COLUMN mart.intern_pay.p25_hourly_cad IS 'A quarter earn less than this; NULL under 10 postings.';
 COMMENT ON COLUMN mart.intern_pay.p75_hourly_cad IS 'A quarter earn more than this; NULL under 10 postings.';
 
+-- Each skill's category (techjobradar/normalize/skills.py, which a test keeps in step with this
+-- list), for "which kinds of skills do internships ask for?".
+CREATE VIEW mart.skill_categories AS
+SELECT * FROM (
+    VALUES ('Python', 'Languages', 1),
+           ('Java', 'Languages', 1),
+           ('JavaScript', 'Languages', 1),
+           ('TypeScript', 'Languages', 1),
+           ('C++', 'Languages', 1),
+           ('C#', 'Languages', 1),
+           ('Rust', 'Languages', 1),
+           ('Kotlin', 'Mobile', 4),
+           ('Swift', 'Mobile', 4),
+           ('Scala', 'Languages', 1),
+           ('Ruby', 'Languages', 1),
+           ('PHP', 'Languages', 1),
+           ('MATLAB', 'Languages', 1),
+           ('SQL', 'Databases', 5),
+           ('Bash', 'Languages', 1),
+           ('PostgreSQL', 'Databases', 5),
+           ('MySQL', 'Databases', 5),
+           ('MongoDB', 'Databases', 5),
+           ('Redis', 'Databases', 5),
+           ('Snowflake', 'Data engineering', 6),
+           ('Databricks', 'Data engineering', 6),
+           ('Spark', 'Data engineering', 6),
+           ('Kafka', 'Data engineering', 6),
+           ('Airflow', 'Data engineering', 6),
+           ('dbt', 'Data engineering', 6),
+           ('Pandas', 'Data analysis & BI', 7),
+           ('NumPy', 'Data analysis & BI', 7),
+           ('Excel', 'Data analysis & BI', 7),
+           ('Tableau', 'Data analysis & BI', 7),
+           ('Power BI', 'Data analysis & BI', 7),
+           ('Looker', 'Data analysis & BI', 7),
+           ('ETL', 'Data engineering', 6),
+           ('PyTorch', 'Machine learning & AI', 8),
+           ('TensorFlow', 'Machine learning & AI', 8),
+           ('scikit-learn', 'Machine learning & AI', 8),
+           ('Machine learning', 'Machine learning & AI', 8),
+           ('LLMs', 'Machine learning & AI', 8),
+           ('AWS', 'Cloud', 9),
+           ('Azure', 'Cloud', 9),
+           ('GCP', 'Cloud', 9),
+           ('Docker', 'DevOps & tools', 10),
+           ('Kubernetes', 'DevOps & tools', 10),
+           ('Terraform', 'DevOps & tools', 10),
+           ('CI/CD', 'DevOps & tools', 10),
+           ('Linux', 'DevOps & tools', 10),
+           ('Git', 'DevOps & tools', 10),
+           ('React', 'Frontend', 2),
+           ('Next.js', 'Frontend', 2),
+           ('Node.js', 'Backend & APIs', 3),
+           ('Angular', 'Frontend', 2),
+           ('Vue', 'Frontend', 2),
+           ('Django', 'Backend & APIs', 3),
+           ('Flask', 'Backend & APIs', 3),
+           ('FastAPI', 'Backend & APIs', 3),
+           ('Spring', 'Backend & APIs', 3),
+           ('.NET', 'Backend & APIs', 3),
+           ('HTML/CSS', 'Frontend', 2),
+           ('REST APIs', 'Backend & APIs', 3),
+           ('GraphQL', 'Backend & APIs', 3),
+           ('Verilog', 'Hardware & CAD', 11),
+           ('VHDL', 'Hardware & CAD', 11),
+           ('SolidWorks', 'Hardware & CAD', 11),
+           ('AutoCAD', 'Hardware & CAD', 11),
+           ('Figma', 'Design', 12),
+           ('React Native', 'Mobile', 4),
+           ('Flutter', 'Mobile', 4)
+) AS s (skill, category, category_order);
+
+COMMENT ON VIEW mart.skill_categories IS
+    'Each dictionary skill and its category (techjobradar/normalize/skills.py).';
+COMMENT ON COLUMN mart.skill_categories.skill IS 'A skill from the dictionary.';
+COMMENT ON COLUMN mart.skill_categories.category IS
+    'One of 12: Languages, Frontend, Backend & APIs, Mobile, Databases, Data engineering, Data '
+    'analysis & BI, Machine learning & AI, Cloud, DevOps & tools, Hardware & CAD, Design.';
+COMMENT ON COLUMN mart.skill_categories.category_order IS 'The order to show the categories in.';
+
 -- How often each skill is asked for, per area. unnest() turns each posting's skills array into
 -- one row per skill. The share's denominator is the postings with a description, not all of
 -- them: a SimplifyJobs posting (no description) says nothing about skills either way.
@@ -256,20 +336,68 @@ SELECT
     k.area,
     a.area_order,
     k.skill,
+    COALESCE(c.category, 'Other') AS category,
     k.postings,
     d.postings AS described_postings,
     CASE WHEN d.postings >= 10 THEN k.postings::numeric / d.postings END AS share
 FROM asked AS k
 JOIN described AS d USING (area)
-JOIN mart.intern_areas AS a USING (area);
+JOIN mart.intern_areas AS a USING (area)
+LEFT JOIN mart.skill_categories AS c USING (skill);
 
 COMMENT ON VIEW mart.intern_skills IS
     'Per area, each skill asked for by at least one open intern posting with a description.';
 COMMENT ON COLUMN mart.intern_skills.area IS 'GTA, Ontario or Canada.';
 COMMENT ON COLUMN mart.intern_skills.area_order IS 'The order to show the areas in.';
 COMMENT ON COLUMN mart.intern_skills.skill IS 'A skill from the dictionary (techjobradar/normalize/skills.py).';
+COMMENT ON COLUMN mart.intern_skills.category IS 'Its category (mart.skill_categories).';
 COMMENT ON COLUMN mart.intern_skills.postings IS 'Open intern postings in the area whose description names it.';
 COMMENT ON COLUMN mart.intern_skills.described_postings IS
     'Open intern postings in the area with a description: the share''s denominator.';
 COMMENT ON COLUMN mart.intern_skills.share IS
+    'postings / described_postings; NULL when fewer than 10 postings had a description.';
+
+-- How many internships ask for at least one skill of each category, per area, every category
+-- listed. A posting naming Python and Java counts once for Languages: this is "how many ask for
+-- this kind of skill", not a sum of the skills. The denominator is again the postings with a
+-- description.
+CREATE VIEW mart.intern_skill_categories AS
+WITH categories AS (
+    SELECT DISTINCT category, category_order FROM mart.skill_categories
+),
+described AS (
+    SELECT area, count(*) AS postings FROM mart.intern_jobs WHERE skills IS NOT NULL GROUP BY area
+),
+asking AS (
+    SELECT i.area, c.category, count(DISTINCT i.job_id) AS postings
+    FROM mart.intern_jobs AS i
+    CROSS JOIN LATERAL unnest(i.skills) AS s (skill)
+    JOIN mart.skill_categories AS c USING (skill)
+    GROUP BY i.area, c.category
+)
+SELECT
+    a.area,
+    a.area_order,
+    c.category,
+    c.category_order,
+    COALESCE(k.postings, 0) AS postings,
+    COALESCE(d.postings, 0) AS described_postings,
+    CASE WHEN d.postings >= 10 THEN COALESCE(k.postings, 0)::numeric / d.postings END AS share
+FROM mart.intern_areas AS a
+CROSS JOIN categories AS c
+LEFT JOIN described AS d ON d.area = a.area
+LEFT JOIN asking AS k ON k.area = a.area AND k.category = c.category;
+
+COMMENT ON VIEW mart.intern_skill_categories IS
+    'Per area and skill category, the open intern postings with a description that name at '
+    'least one skill of the category.';
+COMMENT ON COLUMN mart.intern_skill_categories.area IS 'GTA, Ontario or Canada.';
+COMMENT ON COLUMN mart.intern_skill_categories.area_order IS 'The order to show the areas in.';
+COMMENT ON COLUMN mart.intern_skill_categories.category IS 'A skill category (mart.skill_categories).';
+COMMENT ON COLUMN mart.intern_skill_categories.category_order IS 'The order to show the categories in.';
+COMMENT ON COLUMN mart.intern_skill_categories.postings IS
+    'Postings naming at least one skill of the category; each posting counts once.';
+COMMENT ON COLUMN mart.intern_skill_categories.described_postings IS
+    'Postings in the area with a description: the share''s denominator.';
+COMMENT ON COLUMN mart.intern_skill_categories.share IS
     'postings / described_postings; NULL when fewer than 10 postings had a description.';

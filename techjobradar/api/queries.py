@@ -174,7 +174,6 @@ def market(conn: psycopg.Connection, rank_companies_by: CompanyRanking = "open")
 AREAS: dict[str, str] = {"gta": "GTA", "ontario": "Ontario", "canada": "Canada"}
 AreaKey = Literal["gta", "ontario", "canada"]
 TOP_INTERN_EMPLOYERS = 15
-TOP_SKILLS = 15
 
 INTERN_QUERIES: dict[str, str] = {
     "summary": """
@@ -203,20 +202,24 @@ INTERN_QUERIES: dict[str, str] = {
         WHERE area = %(area)s ORDER BY open_postings DESC, company LIMIT %(employers)s
     """,
     "skills": """
-        SELECT skill, postings, described_postings, share FROM mart.intern_skills
-        WHERE area = %(area)s ORDER BY postings DESC, skill LIMIT %(skills)s
+        SELECT skill, category, postings, described_postings, share FROM mart.intern_skills
+        WHERE area = %(area)s ORDER BY postings DESC, skill
+    """,
+    "skill_categories": """
+        SELECT category, postings, described_postings, share FROM mart.intern_skill_categories
+        WHERE area = %(area)s ORDER BY category_order
     """,
 }
 
 
 def interns(conn: psycopg.Connection, area: AreaKey) -> dict[str, Any]:
     """Return the intern market of one area: every number straight from the mart views."""
-    params = {"area": AREAS[area], "employers": TOP_INTERN_EMPLOYERS, "skills": TOP_SKILLS}
+    params = {"area": AREAS[area], "employers": TOP_INTERN_EMPLOYERS}
     with conn.cursor(row_factory=dict_row) as cursor:
         summary = cursor.execute(INTERN_QUERIES["summary"], params).fetchone() or {}
         pay = cursor.execute(INTERN_QUERIES["pay"], params).fetchone() or {}
         lists = {
             name: cursor.execute(INTERN_QUERIES[name], params).fetchall()
-            for name in ("roles", "terms", "durations", "employers", "skills")
+            for name in ("roles", "terms", "durations", "employers", "skills", "skill_categories")
         }
     return {"area": AREAS[area], **summary, "pay": pay, **lists}

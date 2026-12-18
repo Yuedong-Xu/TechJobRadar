@@ -1,5 +1,9 @@
 """Find the technical skills an internship's description asks for, from a fixed dictionary.
 
+Each skill belongs to one of 12 categories (Languages, Frontend, Backend & APIs, Mobile,
+Databases, Data engineering, Data analysis & BI, Machine learning & AI, Cloud, DevOps & tools,
+Hardware & CAD, Design), for "which kinds of skills do internships ask for?".
+
 For the intern market analysis (PLAN.md Step 9): "which skills do internships ask for?". Read
 at load from the description, which isn't stored, and only for internships (internship.py).
 
@@ -13,77 +17,83 @@ Canada on 2026-12-18; docs/metrics.md has the precision found.
 
 import re
 
-# (skill, pattern, case_sensitive). The pattern is a regular expression, already escaped. A
-# case-sensitive entry spells every alternative with its capitals ("Google Cloud").
-_SKILLS: list[tuple[str, str, bool]] = [
+# (skill, category, pattern, case_sensitive). The pattern is a regular expression, already
+# escaped. A case-sensitive entry spells every alternative with its capitals ("Google Cloud").
+_SKILLS: list[tuple[str, str, str, bool]] = [
     # Languages
-    ("Python", r"python", False),
-    ("Java", r"java", False),
-    ("JavaScript", r"javascript|js", False),
-    ("TypeScript", r"typescript", False),
-    ("C++", r"c\+\+", False),
-    ("C#", r"c#", False),
-    ("Rust", r"Rust", True),
-    ("Kotlin", r"kotlin", False),
-    ("Swift", r"Swift", True),
-    ("Scala", r"scala", False),
-    ("Ruby", r"Ruby", True),
-    ("PHP", r"php", False),
-    ("MATLAB", r"matlab", False),
-    ("SQL", r"SQL", True),
-    ("Bash", r"bash|shell scripting", False),
+    ("Python", "Languages", r"python", False),
+    ("Java", "Languages", r"java", False),
+    ("JavaScript", "Languages", r"javascript|js", False),
+    ("TypeScript", "Languages", r"typescript", False),
+    ("C++", "Languages", r"c\+\+", False),
+    ("C#", "Languages", r"c#", False),
+    ("Rust", "Languages", r"Rust", True),
+    ("Kotlin", "Mobile", r"kotlin", False),
+    ("Swift", "Mobile", r"Swift", True),
+    ("Scala", "Languages", r"scala", False),
+    ("Ruby", "Languages", r"Ruby", True),
+    ("PHP", "Languages", r"php", False),
+    ("MATLAB", "Languages", r"matlab", False),
+    ("SQL", "Databases", r"SQL", True),
+    ("Bash", "Languages", r"bash|shell scripting", False),
     # Data and analytics
-    ("PostgreSQL", r"postgresql|postgres", False),
-    ("MySQL", r"mysql", False),
-    ("MongoDB", r"mongodb", False),
-    ("Snowflake", r"Snowflake", True),
-    ("Databricks", r"databricks", False),
-    ("Spark", r"Apache Spark|PySpark|Spark", True),
-    ("Kafka", r"kafka", False),
-    ("Airflow", r"Airflow", True),
-    ("dbt", r"dbt", False),
-    ("Pandas", r"pandas", False),
-    ("NumPy", r"numpy", False),
-    ("Excel", r"Excel", True),
-    ("Tableau", r"tableau", False),
-    ("Power BI", r"power ?bi", False),
-    ("Looker", r"Looker", True),
-    ("ETL", r"ETL|ELT", True),
+    ("PostgreSQL", "Databases", r"postgresql|postgres", False),
+    ("MySQL", "Databases", r"mysql", False),
+    ("MongoDB", "Databases", r"mongodb", False),
+    ("Redis", "Databases", r"redis", False),
+    ("Snowflake", "Data engineering", r"Snowflake", True),
+    ("Databricks", "Data engineering", r"databricks", False),
+    ("Spark", "Data engineering", r"Apache Spark|PySpark|Spark", True),
+    ("Kafka", "Data engineering", r"kafka", False),
+    ("Airflow", "Data engineering", r"Airflow", True),
+    ("dbt", "Data engineering", r"dbt", False),
+    ("Pandas", "Data analysis & BI", r"pandas", False),
+    ("NumPy", "Data analysis & BI", r"numpy", False),
+    ("Excel", "Data analysis & BI", r"Excel", True),
+    ("Tableau", "Data analysis & BI", r"tableau", False),
+    ("Power BI", "Data analysis & BI", r"power ?bi", False),
+    ("Looker", "Data analysis & BI", r"Looker", True),
+    ("ETL", "Data engineering", r"ETL|ELT", True),
     # Machine learning
-    ("PyTorch", r"pytorch", False),
-    ("TensorFlow", r"tensorflow", False),
-    ("scikit-learn", r"scikit-learn|sklearn", False),
-    ("Machine learning", r"machine learning", False),
-    ("LLMs", r"LLMs?|[Ll]arge [Ll]anguage [Mm]odels?", True),
+    ("PyTorch", "Machine learning & AI", r"pytorch", False),
+    ("TensorFlow", "Machine learning & AI", r"tensorflow", False),
+    ("scikit-learn", "Machine learning & AI", r"scikit-learn|sklearn", False),
+    ("Machine learning", "Machine learning & AI", r"machine learning", False),
+    ("LLMs", "Machine learning & AI", r"LLMs?|[Ll]arge [Ll]anguage [Mm]odels?", True),
     # Cloud and DevOps
-    ("AWS", r"AWS|Amazon Web Services", True),
-    ("Azure", r"azure", False),
-    ("GCP", r"GCP|Google Cloud", True),
-    ("Docker", r"docker", False),
-    ("Kubernetes", r"kubernetes|k8s", False),
-    ("Terraform", r"terraform", False),
-    ("CI/CD", r"ci/cd", False),
-    ("Linux", r"linux", False),
-    ("Git", r"git|github|gitlab", False),
+    ("AWS", "Cloud", r"AWS|Amazon Web Services", True),
+    ("Azure", "Cloud", r"azure", False),
+    ("GCP", "Cloud", r"GCP|Google Cloud", True),
+    ("Docker", "DevOps & tools", r"docker", False),
+    ("Kubernetes", "DevOps & tools", r"kubernetes|k8s", False),
+    ("Terraform", "DevOps & tools", r"terraform", False),
+    ("CI/CD", "DevOps & tools", r"ci/cd", False),
+    ("Linux", "DevOps & tools", r"linux", False),
+    ("Git", "DevOps & tools", r"git|github|gitlab", False),
     # Web
-    ("React", r"React|React\.js|ReactJS", True),
-    ("Node.js", r"node\.js|nodejs", False),
-    ("Angular", r"angular", False),
-    ("Vue", r"vue|vue\.js", False),
-    ("Django", r"django", False),
-    ("Flask", r"Flask", True),
-    ("FastAPI", r"fastapi", False),
-    ("Spring", r"spring boot|spring framework", False),
-    (".NET", r"\.net", False),
-    ("HTML/CSS", r"html|css", False),
-    ("REST APIs", r"rest(ful)? apis?", False),
-    ("GraphQL", r"graphql", False),
+    ("React", "Frontend", r"React|React\.js|ReactJS", True),
+    ("Next.js", "Frontend", r"next\.js|nextjs", False),
+    ("Node.js", "Backend & APIs", r"node\.js|nodejs", False),
+    ("Angular", "Frontend", r"angular", False),
+    ("Vue", "Frontend", r"vue|vue\.js", False),
+    ("Django", "Backend & APIs", r"django", False),
+    ("Flask", "Backend & APIs", r"Flask", True),
+    ("FastAPI", "Backend & APIs", r"fastapi", False),
+    ("Spring", "Backend & APIs", r"spring boot|spring framework", False),
+    (".NET", "Backend & APIs", r"\.net", False),
+    ("HTML/CSS", "Frontend", r"html|css", False),
+    ("REST APIs", "Backend & APIs", r"rest(ful)? apis?", False),
+    ("GraphQL", "Backend & APIs", r"graphql", False),
     # Hardware and design
-    ("Verilog", r"verilog|systemverilog", False),
-    ("VHDL", r"vhdl", False),
-    ("SolidWorks", r"solidworks", False),
-    ("AutoCAD", r"autocad", False),
-    ("Figma", r"figma", False),
+    ("Verilog", "Hardware & CAD", r"verilog|systemverilog", False),
+    ("VHDL", "Hardware & CAD", r"vhdl", False),
+    ("SolidWorks", "Hardware & CAD", r"solidworks", False),
+    ("AutoCAD", "Hardware & CAD", r"autocad", False),
+    ("Figma", "Design", r"figma", False),
+    # Mobile frameworks (Swift and Kotlin above count as Mobile too: that is mostly where
+    # internships ask for them)
+    ("React Native", "Mobile", r"React Native", True),
+    ("Flutter", "Mobile", r"flutter", False),
 ]
 
 # A skill is a whole word: no letter, digit, or the symbols that continue names such as C++,
@@ -91,10 +101,13 @@ _SKILLS: list[tuple[str, str, bool]] = [
 _BEFORE, _AFTER = r"(?<![\w+#.])", r"(?![\w+#]|\.\w)"
 _PATTERNS = [
     (skill, re.compile(_BEFORE + "(?:" + pattern + ")" + _AFTER, 0 if exact else re.IGNORECASE))
-    for skill, pattern, exact in _SKILLS
+    for skill, _, pattern, exact in _SKILLS
 ]
 
-SKILLS = tuple(skill for skill, _, _ in _SKILLS)  # every skill, in the dictionary's order
+SKILLS = tuple(skill for skill, _, _, _ in _SKILLS)  # every skill, in the dictionary's order
+# Each skill's category, for the "which kinds of skills" breakdown. mart.skill_categories (sql/
+# migrations/0014) holds the same pairs, which a test keeps in step.
+CATEGORIES = {skill: category for skill, category, _, _ in _SKILLS}
 
 
 def find_skills(description: str) -> list[str]:

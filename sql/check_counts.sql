@@ -132,5 +132,4 @@ FROM core.jobs, unnest(skills) AS skill
 WHERE status = 'open' AND in_gta
   AND title ~* '(?<!\w)(?:intern|interns|internship|internships|co-op|coop|co op|student|stagiaire)(?!\w)'
 GROUP BY skill
-ORDER BY postings DESC, skill
-LIMIT 15;
+ORDER BY postings DESC, skill;

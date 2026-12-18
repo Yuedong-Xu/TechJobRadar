@@ -72,11 +72,13 @@ export default function InternsPage({ params }) {
           rows={data.durations.map((row) => ({ ...row, label: row.duration }))}
         />
         <BarChart
-          title="Which skills do they ask for?"
-          note={`Share of the ${formatCount(data.with_description)} postings with a description (SimplifyJobs lists have none). Top 15.`}
-          rows={data.skills.map((row) => ({ label: row.skill, open_postings: row.postings, share: row.share }))}
+          title="Which kinds of skills do they ask for?"
+          note={`Share of the ${formatCount(data.with_description)} postings with a description (SimplifyJobs lists have none) that name at least one skill of the kind.`}
+          rows={data.skill_categories.map((row) => ({ label: row.category, open_postings: row.postings, share: row.share }))}
         />
       </div>
+
+      <SkillsByCategory skills={data.skills} categories={data.skill_categories} />
 
       <section className="card" aria-labelledby="employers-title">
         <h2 id="employers-title">Who hires the most interns?</h2>
@@ -107,6 +109,42 @@ export default function InternsPage({ params }) {
           <p className="muted">No open internships in {data.area}.</p>
         )}
       </section>
+    </section>
+  )
+}
+
+/**
+ * Every skill asked for, grouped by category in the categories' order, most asked first within
+ * each. Small numbers on purpose: a skill named by 2 postings shows "2", so nothing is hidden by
+ * a top-N cut, and nothing pretends to be a share of a tiny sample.
+ */
+function SkillsByCategory({ skills, categories }) {
+  const groups = categories
+    .map(({ category }) => ({ category, skills: skills.filter((skill) => skill.category === category) }))
+    .filter((group) => group.skills.length > 0)
+  return (
+    <section className="card" aria-labelledby="skills-title">
+      <h2 id="skills-title">Every skill asked for, by kind</h2>
+      {groups.length === 0 ? (
+        <p className="muted">No skills found in these postings’ descriptions.</p>
+      ) : (
+        <dl className="skill-groups">
+          {groups.map((group) => (
+            <div key={group.category} className="skill-group">
+              <dt>{group.category}</dt>
+              <dd>
+                <ul className="chips">
+                  {group.skills.map((skill) => (
+                    <li key={skill.skill} className="chip small" title={`${skill.postings} of ${skill.described_postings} postings with a description`}>
+                      {skill.skill} <strong>{formatCount(skill.postings)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </section>
   )
 }

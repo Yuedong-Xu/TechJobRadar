@@ -220,6 +220,16 @@ class SkillShare(BaseModel):
     """How many postings with a description name a skill, and what share of them that is."""
 
     skill: str
+    category: str  # Languages, Frontend, Backend & APIs, Cloud... (mart.skill_categories)
+    postings: int
+    described_postings: int
+    share: float | None  # None: fewer than 10 postings with a description
+
+
+class SkillCategoryShare(BaseModel):
+    """How many postings with a description name at least one skill of a category."""
+
+    category: str
     postings: int
     described_postings: int
     share: float | None  # None: fewer than 10 postings with a description
@@ -249,14 +259,17 @@ class Interns(BaseModel):
     terms: list[TermShare]
     durations: list[DurationShare]
     employers: list[InternEmployer]
-    skills: list[SkillShare]
+    skills: list[SkillShare]  # every skill named at least once, most asked first
+    skill_categories: list[SkillCategoryShare]  # all 12 categories, in order
 
 
 @app.get("/api/interns")
 def get_interns(conn: Conn, area: queries.AreaKey = "gta") -> Interns:
-    """Open intern and co-op postings in the GTA, Ontario or Canada: roles, start terms, lengths,
-    top 15 employers, hourly pay and top 15 skills. Every number is a total, so the public site
-    shows it all; SimplifyJobs postings count but aren't listed."""
+    """Open intern and co-op postings in the GTA, Ontario or Canada: roles, start terms,
+    lengths, top 15 employers, hourly pay, and every skill asked for, with its category.
+
+    Every number is a total, so the public site shows it all; SimplifyJobs postings count but
+    aren't listed."""
     return Interns(**queries.interns(conn, area))
 
 

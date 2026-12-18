@@ -11,6 +11,8 @@ from typing import Any
 import psycopg
 import pytest
 
+from techjobradar.normalize.skills import CATEGORIES
+
 T0 = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
 
 
@@ -722,3 +724,43 @@ def test_employers_are_counted_per_area(db: psycopg.Connection) -> None:
 
     assert rows == [("GTA", "Acme", 1), ("GTA", "TD", 1), ("Ontario", "Acme", 2),
                     ("Ontario", "TD", 1), ("Canada", "Acme", 2), ("Canada", "TD", 1)]  # fmt: skip
+
+
+# Skill categories (migration 0014).
+
+
+def test_the_python_and_sql_skill_categories_are_the_same(db: psycopg.Connection) -> None:
+    rows = dict(db.execute("SELECT skill, category FROM mart.skill_categories").fetchall())
+
+    assert rows == CATEGORIES  # techjobradar/normalize/skills.py
+
+
+def test_a_posting_counts_once_per_skill_category(db: psycopg.Connection) -> None:
+    acme = add_board(db)
+    add_intern(db, acme, 1, "toronto", skills=["Python", "Java", "AWS"])  # 2 languages, 1 cloud
+    add_intern(db, acme, 2, "toronto", skills=["React"])
+    for number in range(3, 11):
+        add_intern(db, acme, number, "toronto", skills=[])  # 10 described in all
+
+    rows = db.execute(
+        "SELECT category, postings, described_postings, share FROM mart.intern_skill_categories"
+        " WHERE area = 'GTA' AND postings > 0 ORDER BY category_order"
+    ).fetchall()
+
+    assert rows == [
+        ("Languages", 1, 10, Decimal("0.1")),  # once, though it names two languages
+        ("Frontend", 1, 10, Decimal("0.1")),
+        ("Cloud", 1, 10, Decimal("0.1")),
+    ]
+    every = db.execute("SELECT count(*) FROM mart.intern_skill_categories WHERE area = 'GTA'")
+    assert every.fetchone() == (12,)  # every category listed, zeros included
+
+
+def test_each_skill_shows_its_category(db: psycopg.Connection) -> None:
+    add_intern(db, add_board(db), 1, "toronto", skills=["React", "PostgreSQL"])
+
+    rows = db.execute(
+        "SELECT skill, category FROM mart.intern_skills WHERE area = 'GTA' ORDER BY skill"
+    ).fetchall()
+
+    assert rows == [("PostgreSQL", "Databases"), ("React", "Frontend")]

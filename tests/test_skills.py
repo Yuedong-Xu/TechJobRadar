@@ -3,7 +3,7 @@ from real intern descriptions in Canada (2026-12-18)."""
 
 import pytest
 
-from techjobradar.normalize.skills import SKILLS, find_skills
+from techjobradar.normalize.skills import CATEGORIES, SKILLS, find_skills
 
 
 @pytest.mark.parametrize(
@@ -25,7 +25,10 @@ from techjobradar.normalize.skills import SKILLS, find_skills
         ),
         ("Microsoft Office applications (Word, Excel, PowerPoint)", ["Excel"]),
         ("experience with Mode, Hex, Tableau, or Power BI", ["Tableau", "Power BI"]),
-        ("Node.js, Python, Azure, Postgres, Redis", ["Python", "PostgreSQL", "Azure", "Node.js"]),
+        (
+            "Node.js, Python, Azure, Postgres, Redis",
+            ["Python", "PostgreSQL", "Redis", "Azure", "Node.js"],
+        ),
         ("Integrate LLM-powered features", ["LLMs"]),
         ("the latest Large Language Models and Amazon Web Services", ["LLMs", "AWS"]),
         ("Basic HTML/CSS familiarity", ["HTML/CSS"]),
@@ -58,3 +61,14 @@ def test_rust_proof_is_a_known_limit() -> None:
 
 def test_every_skill_is_listed_once() -> None:
     assert len(SKILLS) == len(set(SKILLS))
+
+
+def test_mobile_and_frontend_frameworks_are_found() -> None:
+    found = find_skills("Build with React Native, Flutter and Next.js.")
+    # React Native is built on React, so it counts as React too.
+    assert sorted(found) == ["Flutter", "Next.js", "React", "React Native"]
+
+
+def test_every_skill_has_one_of_the_twelve_categories() -> None:
+    assert set(CATEGORIES) == set(SKILLS)
+    assert len(set(CATEGORIES.values())) == 12
