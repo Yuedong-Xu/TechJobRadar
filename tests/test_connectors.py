@@ -203,6 +203,8 @@ def _posting(**changes: Any) -> dict[str, Any]:
         ({"url": "https://jobs.smartrecruiters.com/Acme/744000012345678-data-analyst"}, True),
         ({"url": "https://careers-acme.icims.com/jobs/48349/job"}, True),
         ({"url": "https://job-boards.eu.greenhouse.io/acme/jobs/1"}, True),  # EU: not fetched
+        # A SuccessFactors job page on the company's own domain: SuccessFactors' own site.
+        ({"url": "https://jobs.acme.com/job/Toronto-Data-Analyst-ON/608855217/"}, True),
         ({"active": False}, False),  # closed: SimplifyJobs keeps closed postings in the file
         ({"is_visible": False}, False),  # hidden from the list
         # Fetched directly: keeping these would load each posting twice.
@@ -219,6 +221,7 @@ def _posting(**changes: Any) -> dict[str, Any]:
         "smartrecruiters",
         "icims",
         "greenhouse_eu",
+        "successfactors_page",
         "closed",
         "hidden",
         "greenhouse",

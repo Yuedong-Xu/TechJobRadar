@@ -5,6 +5,8 @@ check that board instead of guessing it from the company name. For job-board sys
 but don't fetch (Workday, SmartRecruiters, iCIMS and others, and the regional Greenhouse and
 Lever instances) it names the system: discovery reports those links instead of skipping them
 silently, and the simplify connector loads the postings the SimplifyJobs lists carry for them.
+Systems are known by their host, except SuccessFactors job pages on a company's own domain,
+which are known by their path (SUCCESSFACTORS_JOB_PAGE).
 """
 
 import re
@@ -29,10 +31,11 @@ NOT_A_BOARD = {
     "apply.workable.com": {"j", "api"},
 }
 
-# Job-board systems we recognise but don't fetch (docs/sources.md says why), in two tables.
-# The simplify connector loads the postings the SimplifyJobs lists carry for every one of
-# them, so no name in them may be a supported ATS: its postings would be loaded twice
-# (tests/test_links.py checks).
+# Job-board systems we recognise but don't fetch (docs/sources.md says why), in two tables,
+# plus SuccessFactors job pages, known by their path (below the tables). The simplify
+# connector loads the postings the SimplifyJobs lists carry for every one of them, so no name
+# in them may be a supported ATS: its postings would be loaded twice (tests/test_links.py
+# checks).
 #
 # Hosts matched exactly. The regional Greenhouse and Lever instances go here, host by host,
 # because their parent domains are supported; which API serves them (EU; Australia and New
@@ -52,7 +55,8 @@ UNSUPPORTED_HOSTS = {
 # (or a path on a shared host, such as wd5.myworkdaysite.com/recruiting/acme/careers). Each
 # was seen in the SimplifyJobs lists' links on 2026-12-18. A company's own domain, such as
 # amazon.jobs, is not listed: it may front a board we fetch directly, as stripe.com fronts
-# Stripe's Greenhouse board, and its postings would then be loaded twice.
+# Stripe's Greenhouse board, and its postings would then be loaded twice. The one exception
+# is a SuccessFactors job page, known by its path instead (SUCCESSFACTORS_JOB_PAGE).
 UNSUPPORTED_DOMAINS = {
     "myworkdayjobs.com": "workday",
     "myworkdaysite.com": "workday",
@@ -83,6 +87,16 @@ UNSUPPORTED_DOMAINS = {
     "yello.co": "yello",
     "comeet.com": "comeet",
 }
+
+# SuccessFactors job pages, known by their path. SAP SuccessFactors' career sites (Career Site
+# Builder) usually run on the company's own domain, such as jobs.scotiabank.com, but every job
+# page is /job/<location and title>/<numeric id>/, sometimes after a brand part, as in
+# careers.ey.com/ey/job/London-Analyst/1415240333/ (SAP KBA 2226460 and 3110439). The page is
+# SuccessFactors' own, so unlike other company domains it can't front a board we fetch. On
+# 2026-12-19 the SimplifyJobs lists labelled 1,274 links ats=successfactors, all of this form,
+# and only 8 other links had it (EY and Dover, both on SuccessFactors). Their ids have 8 to 10
+# digits; requiring six leaves out short numbers, such as a page number.
+SUCCESSFACTORS_JOB_PAGE = re.compile(r"/job/[^/]+/\d{6,}/?$")
 
 # The public page of each supported board. parse_board_link reads these back.
 BOARD_URLS = {
@@ -135,6 +149,8 @@ def parse_board_link(url: str) -> BoardLink | None:
     system = _system_by_domain(host)
     if system is not None:
         return BoardLink(system, token=None, supported=False)
+    if SUCCESSFACTORS_JOB_PAGE.search(parts.path):
+        return BoardLink("successfactors", token=None, supported=False)
     return None
 
 

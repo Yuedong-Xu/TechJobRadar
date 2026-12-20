@@ -75,6 +75,45 @@ def test_unsupported_systems_are_named(url: str, source: str) -> None:
     assert parse_board_link(url) == BoardLink(source, token=None, supported=False)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        # As the SimplifyJobs lists link to them: on the company's own domain, labelled.
+        "https://jobs.acme.com/job/Toronto-Data-Analyst-ON-M5H-1H1/608855217/?ats=successfactors",
+        # A brand part before /job/, and no label.
+        "https://careers.acme.com/acme/job/London-Analyst-SE1-2AF/1415240333/",
+        "https://careers.acme.com/job/Ottawa-Product-Engineering-Co-Op-ON/1432258100",
+        # A career site SAP hosts.
+        "https://acme.jobs.hr.cloud.sap/us/job/Columbus-Software-Intern-OH/1426878200/",
+    ],
+    ids=["own_domain_labelled", "brand_part", "no_closing_slash", "sap_hosted"],
+)
+def test_successfactors_job_pages_are_known_by_their_path(url: str) -> None:
+    assert parse_board_link(url) == BoardLink("successfactors", token=None, supported=False)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://jobs.acme.com/job/Toronto-Data-Analyst/",
+        "https://jobs.acme.com/jobs/Toronto-Data-Analyst/608855217/",
+        "https://jobs.acme.com/job/608855217/",
+        "https://jobs.acme.com/job/Toronto-Data-Analyst/123/",
+        "https://jobs.acme.com/job/Toronto/Data-Analyst/608855217/",
+    ],
+    ids=["no_id", "jobs_not_job", "no_title", "number_too_short", "two_parts_between"],
+)
+def test_other_job_paths_on_a_company_domain_are_not_successfactors(url: str) -> None:
+    # Still a company's own site, which may front a board we fetch directly.
+    assert parse_board_link(url) is None
+
+
+def test_a_supported_board_link_is_never_read_as_successfactors() -> None:
+    # Supported hosts are read first, so a path of the job-page form changes nothing there.
+    url = "https://job-boards.greenhouse.io/acme/job/Toronto-Data-Analyst/608855217/"
+    assert parse_board_link(url) == BoardLink("greenhouse", "acme", supported=True)
+
+
 def test_no_unsupported_system_has_the_name_of_a_supported_one() -> None:
     # The simplify connector loads every unsupported system's postings from the SimplifyJobs
     # lists, so a supported ATS among them would have each posting loaded twice.

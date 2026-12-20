@@ -356,12 +356,35 @@ BambooHR (PLAN.md, "Other systems through SimplifyJobs"). No request goes to tho
   (not just the token, which would make a new board).
 - Kept: postings with `active` and `is_visible` true whose `url` is on a system we recognise
   but don't fetch (`UNSUPPORTED_HOSTS` and `UNSUPPORTED_DOMAINS` in `links.py`, including the
-  regional Greenhouse and Lever instances). Left out:
+  regional Greenhouse and Lever instances), and since 2026-12-20 SuccessFactors job pages on a
+  company's own domain (below). Left out:
   - postings on Greenhouse, Lever, Ashby and Workable: those boards are fetched directly, so
     they would be loaded twice;
-  - links to a company's own site (amazon.jobs, stripe.com) or to no system we know. Such a
-    site may front a board we fetch, as stripe.com fronts Stripe's Greenhouse board. On
-    2026-12-18: 1,941 open postings, 78 of them in Canada.
+  - other links to a company's own site (amazon.jobs, stripe.com) or to no system we know.
+    Such a site may front a board we fetch, as stripe.com fronts Stripe's Greenhouse board. On
+    2026-12-19: 1,761 open postings, 60 of them in Canada (1,941 and 78 on 2026-12-18, before
+    the SuccessFactors pages were kept).
+
+  So each posting comes from one place. When a system becomes supported, its hosts move to
+  `SUPPORTED_HOSTS` and the lists stop loading it with no other change
+  (`docs/adding-a-source.md`).
+- SuccessFactors job pages on a company's own domain (since 2026-12-20). SAP SuccessFactors'
+  career sites (Career Site Builder) usually run on the company's domain, such as
+  `jobs.scotiabank.com` or `careers.celestica.com`, so the host can't name the system, but
+  every job page has the path `/job/<location and title>/<numeric id>/`, sometimes after a
+  brand part (`careers.ey.com/ey/job/…`). SAP's knowledge base shows the form
+  ([KBA 2226460](https://userapps.support.sap.com/sap/support/knowledge/en/2226460)) and says
+  the URL format is fixed ([KBA 3110439](https://userapps.support.sap.com/sap/support/knowledge/en/3110439)).
+  `SUCCESSFACTORS_JOB_PAGE` in `links.py` matches that path, with an id of six digits or more.
+  - Why it can't load a posting twice: the page is SuccessFactors' own, not a front for a
+    Greenhouse, Lever, Ashby or Workable board. Supported hosts are read first, so their links
+    never match.
+  - Checked against the lists on 2026-12-19: they labelled 1,274 links `ats=successfactors`,
+    and all of them have this path; only 8 other links have it (EY and Dover, both on
+    SuccessFactors). The label alone isn't used: it is undocumented and misses EY.
+  - On the 2026-12-19 lists this adds 220 open postings from 42 career sites, 24 of them in
+    Canada, and 8 of those match my alert rules (Celestica, Scotiabank, L3Harris). Every
+    posting kept before is still kept.
 
   So each posting comes from one place. When a system becomes supported, its hosts move to
   `SUPPORTED_HOSTS` and the lists stop loading it with no other change
