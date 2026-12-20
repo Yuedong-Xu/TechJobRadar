@@ -97,11 +97,12 @@ def _is_kept(posting: dict[str, Any]) -> bool:
     """Return True for an open, visible posting on a job-board system we know but don't fetch.
 
     Those are the unsupported systems in discovery/links.py: Workday, SmartRecruiters, iCIMS
-    and others. Left out:
+    and others, including SuccessFactors job pages on a company's own domain, which links.py
+    knows by their path. Left out:
     - postings on Greenhouse, Lever, Ashby and Workable, whose boards are fetched directly:
       keeping them here would load each posting twice;
-    - links to a company's own site, such as amazon.jobs, or to no system we know: the site
-      may front a board we fetch directly, as stripe.com fronts Stripe's Greenhouse board.
+    - other links to a company's own site, such as amazon.jobs, or to no system we know: the
+      site may front a board we fetch directly, as stripe.com fronts Stripe's Greenhouse board.
     So each posting comes from one place. When a system becomes supported, its postings
     leave the lists' boards with no change here.
     """

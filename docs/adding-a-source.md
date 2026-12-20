@@ -42,7 +42,8 @@ Use a generic User-Agent for these checks, not the contact email.
 ## 2. Links → boards (`techjobradar/discovery/links.py`)
 
 - `SUPPORTED_HOSTS`: the job site's host → the source name. Remove it from
-  `UNSUPPORTED_HOSTS` or `UNSUPPORTED_DOMAINS` if it was there. The simplify connector loads
+  `UNSUPPORTED_HOSTS` or `UNSUPPORTED_DOMAINS` if it was there (for SuccessFactors, remove the
+  `SUCCESSFACTORS_JOB_PAGE` path rule too). The simplify connector loads
   the SimplifyJobs lists' postings on every unsupported system, so from the next run it
   stops loading this one's: they close on the list boards after two runs, and the new
   boards open them as new rows, so each matching one is alerted once more.
